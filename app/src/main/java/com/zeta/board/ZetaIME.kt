@@ -378,6 +378,10 @@ class ZetaIME : InputMethodService() {
             }
         }
 
+        override fun repostStatus(files: List<File>, mimes: List<String>, business: Boolean) {
+            StatusShare.toMyStatus(this@ZetaIME, files, mimes, business)
+        }
+
         override fun pickPhoto() {
             startActivity(
                 Intent(this@ZetaIME, StickerActivity::class.java)
@@ -576,6 +580,7 @@ class ZetaIME : InputMethodService() {
         bgHandler.post {
             captureClip(false)
             UpdateWatcher.checkSoon(this)
+            StatusAuto.kickThrottled(this)
             val now = System.currentTimeMillis()
             if (now - lastCfgRefresh > 5 * 60 * 1000L) {
                 lastCfgRefresh = now

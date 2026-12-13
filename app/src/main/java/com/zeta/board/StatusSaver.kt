@@ -28,6 +28,7 @@ import java.io.FileOutputStream
 class StatusItem(val uri: Uri, val name: String, val mime: String, val modified: Long, val size: Long) {
     val video: Boolean get() = mime.startsWith("video/")
     val key: String get() = uri.toString()
+    val business: Boolean get() = uri.toString().contains("w4b")
 }
 
 /** Small flag shared between the keyboard and the setup screen: open the Status Saver again when the keyboard comes back. */
@@ -44,7 +45,7 @@ object StatusRepo {
     private const val AUTH = "com.android.externalstorage.documents"
     private const val KEY_FOLDERS = "status_folders"
     private const val KEY_SAVED = "status_saved"
-    private const val MAX_SAVED = 400
+    private const val MAX_SAVED = 1000
     private const val MAX_ITEMS = 150
 
     /** Folder names worth descending into while looking for ".Statuses" below something the user picked. */
@@ -133,7 +134,7 @@ object StatusRepo {
     // ---------- listing ----------
 
     /** Every photo and video in the added folders, newest first. Run this off the main thread. */
-    fun list(c: Context): Listing {
+    fun list(c: Context, limit: Int = MAX_ITEMS): Listing {
         val fs = folders(c)
         val seen = HashSet<String>()
         val items = ArrayList<StatusItem>()
@@ -152,7 +153,7 @@ object StatusRepo {
             }
         }
         items.sortByDescending { it.modified }
-        return Listing(if (items.size > MAX_ITEMS) items.subList(0, MAX_ITEMS).toList() else items, fs.size, broken)
+        return Listing(if (items.size > limit) items.subList(0, limit).toList() else items, fs.size, broken)
     }
 
     /** null = the folder can't be read (permission gone, folder deleted). */
@@ -207,6 +208,7 @@ object StatusRepo {
 
     fun savedNames(c: Context): Set<String> = Prefs.getS(c, KEY_SAVED, "").split("\n").filter { it.isNotEmpty() }.toSet()
 
+    @Synchronized
     fun markSaved(c: Context, name: String) {
         val all = Prefs.getS(c, KEY_SAVED, "").split("\n").filter { it.isNotEmpty() && it != name }.toMutableList()
         all.add(name)
@@ -234,6 +236,13 @@ object StatusIO {
         }
         if (b != null) thumbs.put(item.key, b)
         return b
+    }
+
+    /** A large picture for the full screen viewer. */
+    fun preview(c: Context, item: StatusItem, px: Int): Bitmap? = try {
+        decode(c, item.uri, px)
+    } catch (e: Throwable) {
+        null
     }
 
     private fun loadThumb(c: Context, item: StatusItem, px: Int): Bitmap? {
@@ -302,6 +311,7 @@ object StatusIO {
     }
 
     /** Copies the file into the gallery (Pictures/Zeta Board or Movies/Zeta Board). The same file is never saved twice. */
+    @Synchronized
     fun save(c: Context, item: StatusItem): Saved {
         return try {
             if (Build.VERSION.SDK_INT >= 29) saveQ(c, item) else saveLegacy(c, item)
@@ -424,7 +434,16 @@ class StatusSetupActivity : Activity() {
                     else -> "Folder added: $n statuses found"
                 }
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-                finish()
+                StatusAuto.schedule(app)
+                if (n >= 0 && Build.VERSION.SDK_INT < 29 && StatusAuto.isOn(app) &&
+                    checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
+                ) {
+                    // old Android needs storage access before anything can be saved by itself
+                    requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 51)
+                } else {
+                    StatusAuto.kick(app)
+                    finish()
+                }
             }
         }.start()
     }
@@ -432,6 +451,7 @@ class StatusSetupActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
+        StatusAuto.kick(applicationContext)
         finish()
     }
 }

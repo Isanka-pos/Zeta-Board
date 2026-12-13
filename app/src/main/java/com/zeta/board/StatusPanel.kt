@@ -33,6 +33,8 @@ class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
         fun onStatusSend(f: File, mime: String)
         fun onStatusShare(files: List<File>, mimes: List<String>)
         fun onStatusNeedPermission()
+        /** Post the files to the user's own WhatsApp status. */
+        fun onStatusRepost(files: List<File>, mimes: List<String>, business: Boolean)
         fun onStatusClose()
     }
 
@@ -148,6 +150,12 @@ class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
         showSetup = false
         setBusy(null)
         load()
+        StatusAuto.kick(context) { n ->
+            if (n > 0 && isShown) {
+                flash("Auto saved $n to your gallery")
+                load()
+            }
+        }
     }
 
     /** The keyboard came back (for example after picking a folder): read the folders again. */
@@ -393,7 +401,7 @@ class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
         styleIcon(clear, th.text)
         bar.addView(clear, LinearLayout.LayoutParams(dp(36), dp(36)))
         val count = TextView(context)
-        count.text = "$n selected"
+        count.text = "$n"
         count.textSize = 12.5f
         count.maxLines = 1
         count.typeface = Typeface.DEFAULT_BOLD
@@ -404,9 +412,10 @@ class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
 
         val gap = LinearLayout.LayoutParams(W, W)
         gap.leftMargin = dp(6)
-        bar.addView(pill("Share", null, false, 10) { doShare() }, gap)
-        if (n == 1) bar.addView(pill("Send", null, false, 10) { doSend() }, LinearLayout.LayoutParams(W, W).also { it.leftMargin = dp(6) })
-        bar.addView(pill("Save", R.drawable.ic_download, true, 12) { doSave() }, LinearLayout.LayoutParams(W, W).also { it.leftMargin = dp(6) })
+        bar.addView(pill("My status", null, false, 9) { doRepost() }, gap)
+        bar.addView(pill("Share", null, false, 9) { doShare() }, LinearLayout.LayoutParams(W, W).also { it.leftMargin = dp(6) })
+        if (n == 1) bar.addView(pill("Send", null, false, 9) { doSend() }, LinearLayout.LayoutParams(W, W).also { it.leftMargin = dp(6) })
+        bar.addView(pill("Save", null, true, 12) { doSave() }, LinearLayout.LayoutParams(W, W).also { it.leftMargin = dp(6) })
     }
 
     // ---------- actions ----------
@@ -470,7 +479,11 @@ class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
         }
     }
 
-    private fun doShare() {
+    private fun doShare() = prepare { files, mimes, _ -> cb.onStatusShare(files, mimes) }
+
+    private fun doRepost() = prepare { files, mimes, business -> cb.onStatusRepost(files, mimes, business) }
+
+    private fun prepare(then: (List<File>, List<String>, Boolean) -> Unit) {
         val picks = selectedItems().take(20)
         if (picks.isEmpty() || busy) return
         setBusy("Preparing\u2026")
@@ -484,7 +497,7 @@ class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
             }
             handler.post {
                 setBusy(null)
-                if (files.isEmpty()) flash("Couldn't read these statuses") else cb.onStatusShare(files, mimes)
+                if (files.isEmpty()) flash("Couldn't read these statuses") else then(files, mimes, picks.first().business)
             }
         }
     }

@@ -1,3 +1,6 @@
+- NEW: Status Saver page in the app menu: view statuses full screen, save them to your gallery, share them or post them to your own WhatsApp status
+- NEW: Auto save. After you allow the WhatsApp status folder, new statuses are saved to your gallery by themselves (switch it off in App -> Status Saver)
+- CHANGED: Tool list icons are back to a normal size
 - NEW: The app now notices if it was opened in an APK editor and resigned with a different key (a changed, repackaged copy). That copy shows a warning screen instead of the app, and its keyboard shows a warning instead of working
 - CHANGED: New icon for Style Name Generator
 - IMPROVED: Shift, backspace and enter keys are now solid colour over photo / video backgrounds

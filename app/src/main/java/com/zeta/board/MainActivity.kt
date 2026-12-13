@@ -219,6 +219,7 @@ class MainActivity : Activity() {
         ticker.postDelayed(tickRun, UpdateWatcher.INTERVAL_MS)
         refreshClipStat()
         refreshQuickStat()
+        refreshStatusStat()
         refreshUpdateUi()
         fillThemeRow()
         micRefresh?.invoke()
@@ -598,6 +599,45 @@ class MainActivity : Activity() {
         }
     }
 
+    private lateinit var statusStat: TextView
+
+    private fun statusSaverCard(): View {
+        val c = card("Status Saver", "View, save and re-post WhatsApp statuses")
+        statusStat = tv("", 13f, Pal.MUTED)
+        statusStat.setPadding(0, dp(12), 0, 0)
+        c.addView(statusStat)
+
+        fun add(v: View, top: Int) {
+            val lp = LinearLayout.LayoutParams(MATCH, WRAP)
+            lp.topMargin = dp(top)
+            c.addView(v, lp)
+        }
+        add(pill("Open Status Saver") { startActivity(Intent(this, StatusActivity::class.java)) }, 14)
+        val wa = pill("Allow WhatsApp") { openStatusSetup("wa") }
+        wa.background = roundBg(Color.parseColor("#128C4A"), 30)
+        add(wa, 10)
+        val w4b = pill("Allow WhatsApp Business") { openStatusSetup("w4b") }
+        w4b.background = roundBg(Pal.BG, 30, Pal.STROKE, 1)
+        add(w4b, 10)
+        add(switchRow("Auto save", "New statuses are saved to your gallery (Zeta Board album) by themselves", StatusAuto.KEY, true) {
+            StatusAuto.schedule(this)
+            if (it) StatusAuto.kick(this)
+        }, 10)
+        add(tv("Only statuses you have already viewed in WhatsApp can be saved. In the background Android may delay saving by 15 minutes or more.", 12f, Pal.MUTED), 4)
+        return c
+    }
+
+    private fun openStatusSetup(kind: String) {
+        startActivity(Intent(this, StatusSetupActivity::class.java).putExtra("kind", kind))
+    }
+
+    private fun refreshStatusStat() {
+        val n = StatusRepo.folders(this).size
+        statusStat.text = if (n == 0) "Not set up yet. Tap Allow WhatsApp, then \u201CUse this folder\u201D." else "\u2713 Folder access allowed ($n)"
+        statusStat.setTextColor(if (n == 0) Pal.MUTED else Pal.GREEN)
+        if (n > 0) StatusAuto.kick(this)
+    }
+
     private fun refreshClipStat() {
         ClipRepo.load("") { pinned, recent ->
             if (!isFinishing && !isDestroyed) {
@@ -646,6 +686,7 @@ class MainActivity : Activity() {
         MenuEntry("translate", "Zeta Translate", "Choose the language", R.drawable.ic_translate),
         MenuEntry("voice", "Voice Typing", "Language and microphone", R.drawable.ic_mic),
         MenuEntry("sticker", "Sticker Maker", "Photo to WhatsApp sticker", R.drawable.ic_sticker),
+        MenuEntry("status", "Status Saver", "Auto save WhatsApp statuses", R.drawable.ic_status),
         MenuEntry("updates", "Updates", "Version and what's new", R.drawable.ic_download),
         MenuEntry("about", "About", "Owner and contact", R.drawable.ic_info)
     )
@@ -964,6 +1005,7 @@ class MainActivity : Activity() {
         put(translateCard(), "translate")
         put(voiceCard(), "voice")
         put(styleNameCard(), "typing")
+        put(statusSaverCard(), "status")
         put(updatesCard(), "updates")
         put(aboutCard(), "about")
         val foot = tv("Zeta Board v" + Updater.currentName(this) + "  \u2022  Made by Isanka Dev", 12f, Pal.MUTED)

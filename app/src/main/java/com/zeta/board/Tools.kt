@@ -107,7 +107,7 @@ class ToolsPanel(ctx: Context, private val cb: Callback) : View(ctx) {
         const val TILE = 3
         const val RESET = 4
         const val SLOTS = 6 // 5 pinned places + the close button
-        const val COLS = 4 // tools per row in the list (big icons, the list scrolls when it does not fit)
+        const val COLS = 5 // tools per row in the list (the list scrolls when it does not fit)
     }
 
     private val dm = ctx.resources.displayMetrics.density
@@ -193,10 +193,10 @@ class ToolsPanel(ctx: Context, private val cb: Callback) : View(ctx) {
     private fun slotCx(s: Int): Float = padX + slotW() * (s + 0.5f)
     private fun gridTop(): Float = barH + hintH
     private fun cellW(): Float = (width - 2 * padX) / COLS
-    private fun circleR(): Float = min(dp(31f), cellW() * 0.36f)
+    private fun circleR(): Float = min(dp(23f), cellW() * 0.34f)
 
-    /** A big round icon with the name under it (up to two lines). */
-    private fun cellH(): Float = circleR() * 2f + dp(50f)
+    /** A round icon with the name under it (up to two lines). */
+    private fun cellH(): Float = circleR() * 2f + dp(42f)
     private fun tileCx(i: Int): Float = padX + cellW() * (i % COLS + 0.5f)
     private fun tileCy(i: Int): Float = gridTop() - scroll + (i / COLS) * cellH() + circleR() + dp(6f)
 
@@ -512,17 +512,17 @@ class ToolsPanel(ctx: Context, private val cb: Callback) : View(ctx) {
     private fun drawBar(c: Canvas) {
         val t = th
         val cy = barH / 2f
-        val r = dp(22f)
+        val r = dp(20f)
         for (s in 0 until SLOTS) {
             val cx = slotCx(s)
             if (s == SLOTS - 1) {
                 circle(c, cx, cy, r, t.text, if (pressed && tKind == CLOSE) 110 else 70)
-                icon(c, R.drawable.ic_close, cx, cy, dp(22f), t.text)
+                icon(c, R.drawable.ic_close, cx, cy, dp(20f), t.text)
             } else if (s < pins.size) {
                 val dim = dragging && dragPin == s
                 circle(c, cx, cy, r, t.text, if (dim) 14 else 36)
                 if (pressed && !dragging && tKind == PIN && tIdx == s) circle(c, cx, cy, r, t.accent, 90)
-                toolIcon(c, pins[s], cx, cy, dp(26f), t.text, if (dim) 70 else 255)
+                toolIcon(c, pins[s], cx, cy, dp(22f), t.text, if (dim) 70 else 255)
             } else if (dragging) {
                 p.style = Paint.Style.STROKE
                 p.strokeWidth = dp(1.5f)
@@ -580,8 +580,8 @@ class ToolsPanel(ctx: Context, private val cb: Callback) : View(ctx) {
         val t = th
         val r = circleR()
         tp.textAlign = Paint.Align.CENTER
-        tp.textSize = dp(12.5f)
-        val maxW = cellW() - dp(6f)
+        tp.textSize = dp(11f)
+        val maxW = cellW() - dp(4f)
         val top = gridTop()
         for (i in 0 until Tools.COUNT) {
             val cy = tileCy(i)
@@ -591,8 +591,8 @@ class ToolsPanel(ctx: Context, private val cb: Callback) : View(ctx) {
             val dim = dragging && dragPin < 0 && dragId == i
             circle(c, cx, cy, r, t.text, if (dim) 12 else 30)
             if (pressed && !dragging && tKind == TILE && tIdx == i) circle(c, cx, cy, r, t.accent, 90)
-            toolIcon(c, i, cx, cy, r * 1.15f, t.text, if (dim) 70 else 255)
-            if (pins.contains(i)) circle(c, cx + r * 0.72f, cy - r * 0.72f, dp(5f), t.accent, 255)
+            toolIcon(c, i, cx, cy, r * 1.1f, t.text, if (dim) 70 else 255)
+            if (pins.contains(i)) circle(c, cx + r * 0.72f, cy - r * 0.72f, dp(4f), t.accent, 255)
             tp.color = withA(t.text, if (dim) 90 else 235)
             // the name goes under the icon; a long name wraps onto a second line
             val label = Tools.name(i)
@@ -605,9 +605,9 @@ class ToolsPanel(ctx: Context, private val cb: Callback) : View(ctx) {
                     b = label.substring(sp + 1)
                 }
             }
-            val y1 = cy + r + dp(18f)
+            val y1 = cy + r + dp(15f)
             c.drawText(fitLine(a, maxW), cx, y1, tp)
-            if (b.isNotEmpty()) c.drawText(fitLine(b, maxW), cx, y1 + dp(15f), tp)
+            if (b.isNotEmpty()) c.drawText(fitLine(b, maxW), cx, y1 + dp(13f), tp)
         }
     }
 

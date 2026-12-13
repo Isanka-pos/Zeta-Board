@@ -68,6 +68,9 @@ class KeyboardHost(ctx: Context, private val out: Output) : LinearLayout(ctx), K
 
         fun shareMedia(files: List<File>, mimes: List<String>) {}
 
+        /** Opens WhatsApp so the files can be posted to the user's own status. */
+        fun repostStatus(files: List<File>, mimes: List<String>, business: Boolean) {}
+
         /** Voice typing: false in password / private fields. */
         fun voiceAllowed(): Boolean = true
 
@@ -1024,6 +1027,10 @@ class KeyboardHost(ctx: Context, private val out: Output) : LinearLayout(ctx), K
 
     override fun onStatusShare(files: List<File>, mimes: List<String>) {
         out.shareMedia(files, mimes)
+    }
+
+    override fun onStatusRepost(files: List<File>, mimes: List<String>, business: Boolean) {
+        out.repostStatus(files, mimes, business)
     }
 
     override fun onStatusNeedPermission() {

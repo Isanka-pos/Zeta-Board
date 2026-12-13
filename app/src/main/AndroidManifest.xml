@@ -92,6 +92,11 @@
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden" />
 
         <activity
+            android:name=".StatusActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
+            android:exported="false" />
+
+        <activity
             android:name=".StickerMakerActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
             android:exported="false" />
@@ -120,6 +125,11 @@
 
         <service
             android:name=".UpdateJobService"
+            android:exported="false"
+            android:permission="android.permission.BIND_JOB_SERVICE" />
+
+        <service
+            android:name=".StatusJobService"
             android:exported="false"
             android:permission="android.permission.BIND_JOB_SERVICE" />
 

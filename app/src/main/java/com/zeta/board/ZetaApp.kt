@@ -10,6 +10,7 @@ class ZetaApp : Application() {
         RemoteCfg.init(this)
         ScreenGuard.install(this)
         Push.subscribe(this)
+        if (AntiTamper.ok) StatusAuto.schedule(this)
         // the old translate panel kept a history and optional server settings; none of that exists any more, so wipe it
         Prefs.removeAll(this, listOf("tr_history", "tr_hist", "tr_key", "tr_url", "tr_email", "tr_provider", "tr_from"))
         if (AppleEmoji.enabled(this)) AppleEmoji.load(this) {}
