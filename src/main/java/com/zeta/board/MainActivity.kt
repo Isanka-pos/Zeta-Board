@@ -3,12 +3,15 @@ package com.zeta.board
 import android.app.Activity
 import android.Manifest
 import android.content.Intent
+import android.net.Uri
 import java.io.File
 import android.content.pm.PackageManager
 import android.os.Build
 import android.widget.ImageView.ScaleType
 import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Shader
 import android.graphics.Outline
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -54,12 +57,16 @@ class MainActivity : Activity() {
     private lateinit var sideMenu: SideMenu
     private lateinit var scrollRoot: ScrollView
     private lateinit var headerSub: TextView
+    private lateinit var headerTitle: TextView
     private lateinit var updStatus: TextView
     private lateinit var updateBanner: View
     private lateinit var updateBannerText: TextView
     private lateinit var menuDot: View
     private val sections = ArrayList<Pair<View, Set<String>>>()
     private var curGroup = "home"
+
+    /** True when this install's signature does not match the project's (an edited / resigned copy): the app shows a warning instead of working. */
+    private var tampered = false
     // the "update downloaded" notification was tapped: start the install once the screen is ready
     private var installRequested = false
 
@@ -79,6 +86,12 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AntiTamper.check(this)
+        if (!AntiTamper.ok) {
+            tampered = true
+            setContentView(tamperScreen())
+            return
+        }
         installRequested = intent?.getBooleanExtra("install_update", false) == true
         UpdateScheduler.schedule(this)
         ClipRepo.init(this)
@@ -201,6 +214,7 @@ class MainActivity : Activity() {
 
     override fun onResume() {
         super.onResume()
+        if (tampered) return
         Updater.foreground = true
         if (splashDone && installRequested) tryInstallRequested()
         if (UpdateStore.pending(this) == null) UpdateNotifier.cancelReady(this)
@@ -208,6 +222,7 @@ class MainActivity : Activity() {
         ticker.postDelayed(tickRun, UpdateWatcher.INTERVAL_MS)
         refreshClipStat()
         refreshQuickStat()
+        refreshStatusStat()
         refreshUpdateUi()
         fillThemeRow()
         micRefresh?.invoke()
@@ -587,6 +602,157 @@ class MainActivity : Activity() {
         }
     }
 
+    private lateinit var statusStat: TextView
+
+    private fun hex(v: String) = Color.parseColor(v)
+
+    private fun statusSaverCard(): View {
+        val c = LinearLayout(this)
+        c.orientation = LinearLayout.VERTICAL
+        c.background = NeonDrawable(this, intArrayOf(hex("#24105A"), hex("#0D0828"), hex("#160A40")), intArrayOf(hex("#2F6BFF"), hex("#7C3AED"), hex("#E040FB")), 28)
+        c.setPadding(dp(18), dp(20), dp(18), dp(20))
+        c.layoutParams = LinearLayout.LayoutParams(MATCH, WRAP).also { it.topMargin = dp(14) }
+        fun add(v: View, top: Int, h: Int = WRAP) {
+            c.addView(v, LinearLayout.LayoutParams(MATCH, h).also { it.topMargin = dp(top) })
+        }
+
+        add(iconLine(R.drawable.ic_download, "Status Saver", "View, save and re-post WhatsApp statuses", 22f), 0)
+        add(glowLine(), 14, dp(1))
+
+        statusStat = tv("", 14f, Pal.MUTED, true)
+        statusStat.gravity = Gravity.CENTER_VERTICAL
+        statusStat.compoundDrawablePadding = dp(10)
+        add(statusStat, 14)
+
+        add(neonButton("Open Status Saver", R.drawable.ic_open, intArrayOf(hex("#0A6CFF"), hex("#6D28D9"), hex("#C414F5")), hex("#7DD3FC")) {
+            startActivity(Intent(this, StatusActivity::class.java))
+        }, 12, dp(60))
+        add(neonButton("Allow WhatsApp", R.drawable.ic_whatsapp, intArrayOf(hex("#00C92C"), hex("#009E2A")), hex("#6BFF8A")) { openStatusSetup("wa") }, 8, dp(60))
+        add(neonButton("Allow WhatsApp Business", R.drawable.ic_case, intArrayOf(hex("#05030D"), hex("#0B0720")), hex("#5B6CFF")) { openStatusSetup("w4b") }, 8, dp(60))
+
+        add(glowLine(), 18, dp(1))
+
+        val auto = LinearLayout(this)
+        auto.gravity = Gravity.CENTER_VERTICAL
+        auto.addView(
+            iconLine(R.drawable.ic_gear, "Auto save", "New statuses are saved to your gallery (Zeta Board album) by themselves", 18f),
+            LinearLayout.LayoutParams(0, WRAP, 1f)
+        )
+        val sw = Switch(this)
+        sw.isChecked = StatusAuto.isOn(this)
+        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
+        sw.trackTintList = ColorStateList(states, intArrayOf(Pal.PURPLE, Color.argb(90, 255, 255, 255)))
+        sw.thumbTintList = ColorStateList.valueOf(Color.WHITE)
+        sw.setOnCheckedChangeListener { _, on ->
+            Prefs.setB(this, StatusAuto.KEY, on)
+            StatusAuto.schedule(this)
+            if (on) StatusAuto.kick(this)
+        }
+        auto.addView(sw)
+        add(auto, 16)
+
+        val info = LinearLayout(this)
+        info.gravity = Gravity.CENTER_VERTICAL
+        info.setPadding(dp(14), dp(14), dp(14), dp(14))
+        info.background = NeonDrawable(this, intArrayOf(hex("#1A0F45"), hex("#130B35")), intArrayOf(hex("#3B2E8C"), hex("#5B3BB5")), 18)
+        val i = ImageView(this)
+        i.setImageResource(R.drawable.ic_info)
+        i.setColorFilter(hex("#2E9BFF"))
+        info.addView(i, LinearLayout.LayoutParams(dp(30), dp(30)))
+        val note = tv("Only statuses you have already viewed in WhatsApp can be saved. In the background Android may delay saving by 15 minutes or more.", 12f, hex("#E6E1F7"))
+        note.setPadding(dp(12), 0, 0, 0)
+        info.addView(note, LinearLayout.LayoutParams(0, WRAP, 1f))
+        add(info, 16)
+        return c
+    }
+
+    private fun iconLine(icon: Int, title: String, sub: String, size: Float): View {
+        val row = LinearLayout(this)
+        row.gravity = Gravity.CENTER_VERTICAL
+        val i = ImageView(this)
+        i.setImageResource(icon)
+        i.setColorFilter(Color.WHITE)
+        i.setPadding(dp(14), dp(14), dp(14), dp(14))
+        i.background = NeonDrawable(this, intArrayOf(hex("#3A1A8C"), hex("#1C0E4E")), intArrayOf(hex("#2F6BFF"), hex("#C026D3")), 30)
+        row.addView(i, LinearLayout.LayoutParams(dp(54), dp(54)))
+        val t = LinearLayout(this)
+        t.orientation = LinearLayout.VERTICAL
+        t.setPadding(dp(12), 0, dp(6), 0)
+        t.addView(tv(title, size, Color.WHITE, true))
+        t.addView(tv(sub, 12f, hex("#CFC7EE")))
+        row.addView(t, LinearLayout.LayoutParams(0, WRAP, 1f))
+        return row
+    }
+
+    private fun glowLine(): View {
+        val v = View(this)
+        v.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.TRANSPARENT, hex("#C026FF"), Color.TRANSPARENT))
+        return v
+    }
+
+    private fun neonButton(label: String, icon: Int, fill: IntArray, edge: Int, onClick: () -> Unit): View {
+        val f = FrameLayout(this)
+        f.background = NeonDrawable(this, fill, intArrayOf(edge, fill.last(), edge), 30)
+        val t = tv(label, 15f, Color.WHITE, true)
+        t.setTypeface(Typeface.DEFAULT_BOLD, Typeface.BOLD_ITALIC)
+        t.gravity = Gravity.CENTER
+        t.maxLines = 1
+        getDrawable(icon)?.mutate()?.let {
+            it.setTint(Color.WHITE)
+            it.setBounds(0, 0, dp(24), dp(24))
+            t.setCompoundDrawables(it, null, null, null)
+            t.compoundDrawablePadding = dp(10)
+        }
+        f.addView(t, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.CENTER))
+        val next = ImageView(this)
+        next.setImageResource(R.drawable.ic_chevron)
+        f.addView(next, FrameLayout.LayoutParams(dp(18), dp(18), Gravity.END or Gravity.CENTER_VERTICAL).also { it.rightMargin = dp(16) })
+        f.isClickable = true
+        f.contentDescription = label
+        f.setOnClickListener {
+            f.animate().scaleX(0.96f).scaleY(0.96f).setDuration(70).withEndAction {
+                f.animate().scaleX(1f).scaleY(1f).setDuration(100).start()
+                onClick()
+            }.start()
+        }
+        return f
+    }
+
+    /** The Status Saver page has its own header look and backdrop; every other page keeps the plain one. */
+    private fun styleHeader(premium: Boolean) {
+        if (premium) scrollRoot.background = NeonBackdrop(this) else scrollRoot.setBackgroundColor(Pal.BG)
+        headerTitle.setTypeface(Typeface.DEFAULT_BOLD, if (premium) Typeface.BOLD_ITALIC else Typeface.BOLD)
+        headerTitle.paint.shader = if (premium) {
+            LinearGradient(0f, 0f, headerTitle.paint.measureText("Zeta Board"), 0f, intArrayOf(Color.WHITE, Color.WHITE, hex("#C45CFF")), floatArrayOf(0f, 0.45f, 0.65f), Shader.TileMode.CLAMP)
+        } else {
+            null
+        }
+        headerTitle.invalidate()
+        val shield = if (premium) getDrawable(R.drawable.ic_protect)?.mutate() else null
+        shield?.setTint(Color.WHITE)
+        shield?.setBounds(0, 0, dp(16), dp(16))
+        headerSub.setCompoundDrawables(shield, null, null, null)
+        headerSub.compoundDrawablePadding = dp(6)
+        headerSub.setTextColor(if (premium) Color.WHITE else Pal.MUTED)
+        headerSub.background = if (premium) NeonDrawable(this, intArrayOf(hex("#2A1465"), hex("#1B0D45")), intArrayOf(hex("#4C3AAA"), hex("#8B3BD0")), 20) else null
+        if (premium) headerSub.setPadding(dp(16), dp(9), dp(18), dp(9)) else headerSub.setPadding(0, 0, 0, 0)
+    }
+
+    private fun openStatusSetup(kind: String) {
+        startActivity(Intent(this, StatusSetupActivity::class.java).putExtra("kind", kind))
+    }
+
+    private fun refreshStatusStat() {
+        val n = StatusRepo.folders(this).size
+        statusStat.text = if (n == 0) "Not set up yet. Tap Allow WhatsApp, then \u201CUse this folder\u201D." else "Folder access allowed ($n)"
+        val tick = if (n == 0) null else getDrawable(R.drawable.ic_check)?.mutate()
+        tick?.setTint(Pal.GREEN)
+        tick?.setBounds(0, 0, dp(22), dp(22))
+        statusStat.setCompoundDrawables(tick, null, null, null)
+        statusStat.setTextColor(if (n == 0) Pal.MUTED else Pal.GREEN)
+        if (n > 0) StatusAuto.kick(this)
+    }
+
     private fun refreshClipStat() {
         ClipRepo.load("") { pinned, recent ->
             if (!isFinishing && !isDestroyed) {
@@ -629,34 +795,37 @@ class MainActivity : Activity() {
         MenuEntry("look", "Appearance", "Themes, shapes, RGB, photo", R.drawable.ic_palette),
         MenuEntry("themestore", "Theme Store", "Get more keyboard themes", R.drawable.ic_palette),
         MenuEntry("typing", "Typing & Fonts", "Text style, key font, feel", R.drawable.ic_font),
+        MenuEntry("stylename", "Style Name Generator", "Fancy names to copy", R.drawable.ic_stylename),
         MenuEntry("clipboard", "Clipboard", "History and manager", R.drawable.ic_paste),
         MenuEntry("quicktext", "Quick Text", "Shortcuts that insert messages", R.drawable.ic_quick),
         MenuEntry("translate", "Zeta Translate", "Choose the language", R.drawable.ic_translate),
         MenuEntry("voice", "Voice Typing", "Language and microphone", R.drawable.ic_mic),
         MenuEntry("sticker", "Sticker Maker", "Photo to WhatsApp sticker", R.drawable.ic_sticker),
+        MenuEntry("status", "Status Saver", "Auto save WhatsApp statuses", R.drawable.ic_status),
         MenuEntry("updates", "Updates", "Version and what's new", R.drawable.ic_download),
         MenuEntry("about", "About", "Owner and contact", R.drawable.ic_info)
     )
 
     private fun onMenuPick(id: String) {
+        // open the page first, then slide the menu away, so the tap feels instant
+        when (id) {
+            "sticker" -> startActivity(Intent(this, StickerMakerActivity::class.java))
+            "stylename" -> startActivity(Intent(this, StyleNameActivity::class.java))
+            "themestore" -> startActivity(Intent(this, ThemeStoreActivity::class.java))
+            else -> showGroup(id)
+        }
         sideMenu.close()
-        if (id == "sticker") {
-            startActivity(Intent(this, StickerMakerActivity::class.java))
-            return
-        }
-        if (id == "themestore") {
-            startActivity(Intent(this, ThemeStoreActivity::class.java))
-            return
-        }
-        showGroup(id)
     }
+
+    private val entryTitles: Map<String, String> by lazy { menuEntries().associate { it.id to it.title } }
 
     /** Shows only the cards that belong to the chosen category ("home" shows everything). */
     private fun showGroup(key: String) {
         val changed = key != curGroup
         curGroup = key
         sideMenu.select(key)
-        headerSub.text = if (key == "home") "Premium keyboard" else menuEntries().first { it.id == key }.title
+        headerSub.text = if (key == "home") "Premium keyboard" else (entryTitles[key] ?: key)
+        styleHeader(key == "status")
         var n = 0
         for ((v, g) in sections) {
             if (v === updateBanner) continue
@@ -667,11 +836,18 @@ class MainActivity : Activity() {
             }
             v.visibility = View.VISIBLE
             if (changed && !g.contains("*")) {
-                v.alpha = 0f
-                v.translationY = dp(18).toFloat()
-                v.animate().alpha(1f).translationY(0f)
-                    .setStartDelay(40L * n).setDuration(300)
-                    .setInterpolator(DecelerateInterpolator()).start()
+                // a quick fade for the first cards only; the rest just appear, so the page is never waiting on animations
+                v.animate().cancel()
+                if (n < 3) {
+                    v.alpha = 0f
+                    v.translationY = dp(8).toFloat()
+                    v.animate().alpha(1f).translationY(0f)
+                        .setStartDelay(20L * n).setDuration(160)
+                        .setInterpolator(DecelerateInterpolator()).start()
+                } else {
+                    v.alpha = 1f
+                    v.translationY = 0f
+                }
                 n++
             }
         }
@@ -781,6 +957,50 @@ class MainActivity : Activity() {
     }
 
     // ---------- helpers ----------
+
+    /** Shown instead of the whole app when this install's signature does not match the project's. */
+    private fun tamperScreen(): View {
+        val root = LinearLayout(this)
+        root.orientation = LinearLayout.VERTICAL
+        root.gravity = Gravity.CENTER
+        root.setBackgroundColor(Pal.BG)
+        root.setPadding(dp(30), dp(30), dp(30), dp(30))
+
+        val icon = ImageView(this)
+        icon.setImageResource(R.drawable.ic_warning)
+        icon.setColorFilter(Color.parseColor("#F59E0B"))
+        root.addView(icon, LinearLayout.LayoutParams(dp(56), dp(56)))
+
+        val title = tv("This copy has been changed", 19f, Color.WHITE, true)
+        title.gravity = Gravity.CENTER
+        val tlp = LinearLayout.LayoutParams(MATCH, WRAP)
+        tlp.topMargin = dp(18)
+        root.addView(title, tlp)
+
+        val body = tv(
+            "This install of Zeta Board was edited and resigned after it left the project (for example, with an APK editor). " +
+                "It will not run, so nothing it was changed to do can run either. Get the official app from the project's GitHub releases.",
+            13.5f, Pal.MUTED
+        )
+        body.gravity = Gravity.CENTER
+        val blp = LinearLayout.LayoutParams(MATCH, WRAP)
+        blp.topMargin = dp(10)
+        root.addView(body, blp)
+
+        val repo = BuildConfig.REPO.trim()
+        if (repo.isNotEmpty()) {
+            val open = pill("Open official releases") {
+                try {
+                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/$repo/releases")))
+                } catch (e: Exception) {
+                }
+            }
+            val plp = LinearLayout.LayoutParams(WRAP, WRAP)
+            plp.topMargin = dp(22)
+            root.addView(open, plp)
+        }
+        return root
+    }
 
     private fun tv(s: String, size: Float, color: Int, bold: Boolean = false): TextView {
         val t = TextView(this)
@@ -900,6 +1120,8 @@ class MainActivity : Activity() {
         put(quickTextCard(), "quicktext")
         put(translateCard(), "translate")
         put(voiceCard(), "voice")
+        put(styleNameCard(), "typing")
+        put(statusSaverCard(), "status")
         put(updatesCard(), "updates")
         put(aboutCard(), "about")
         val foot = tv("Zeta Board v" + Updater.currentName(this) + "  \u2022  Made by Isanka Dev", 12f, Pal.MUTED)
@@ -923,9 +1145,10 @@ class MainActivity : Activity() {
         val c = LinearLayout(this)
         c.orientation = LinearLayout.VERTICAL
         c.setPadding(dp(14), 0, 0, 0)
-        c.addView(tv("Zeta Board", 26f, Color.WHITE, true))
+        headerTitle = tv("Zeta Board", 26f, Color.WHITE, true)
+        c.addView(headerTitle)
         headerSub = tv("Premium keyboard", 13f, Pal.MUTED)
-        c.addView(headerSub)
+        c.addView(headerSub, LinearLayout.LayoutParams(WRAP, WRAP))
         row.addView(c, LinearLayout.LayoutParams(0, WRAP, 1f))
         row.addView(menuButton(), LinearLayout.LayoutParams(dp(46), dp(46)))
         return row
@@ -1055,6 +1278,26 @@ class MainActivity : Activity() {
         c.addView(switchRow("Key preview", "Pop-up bubble above pressed key", "preview", true))
         c.addView(switchRow("Number row", "Always show 1-0 on top", "numrow", true))
         c.addView(switchRow("Apple emoji style", "iPhone-style emoji in the keyboard emoji panel", "apple_emoji", true))
+        c.addView(switchRow("Delete effect", "Hold backspace and flowers and leaves rain down the screen", "delfx", true))
+        val fxLp = LinearLayout.LayoutParams(MATCH, WRAP)
+        fxLp.topMargin = dp(6)
+        fxLp.bottomMargin = dp(6)
+        c.addView(pill("Show the effect on the whole screen") {
+            if (DeleteFx.canCoverScreen(this)) {
+                Toast.makeText(this, "Already allowed", Toast.LENGTH_SHORT).show()
+            } else {
+                try {
+                    startActivity(
+                        Intent(
+                            android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            android.net.Uri.parse("package:" + packageName)
+                        )
+                    )
+                } catch (e: Exception) {
+                    Toast.makeText(this, "Could not open the setting", Toast.LENGTH_SHORT).show()
+                }
+            }
+        }, fxLp)
 
         val label = tv("Keyboard height  " + Prefs.getI(this, "height", 100) + "%", 15f, Color.WHITE)
         val lp = LinearLayout.LayoutParams(MATCH, WRAP)
@@ -1082,6 +1325,17 @@ class MainActivity : Activity() {
     }
 
     private var micRefresh: (() -> Unit)? = null
+
+    private fun styleNameCard(): View {
+        val c = card("Style Name Generator", "Type any name and get dozens of stylish versions to copy. Also available from the menu.")
+        val open = pill("Open Style Name Generator") {
+            startActivity(Intent(this, StyleNameActivity::class.java))
+        }
+        val lp = LinearLayout.LayoutParams(MATCH, WRAP)
+        lp.topMargin = dp(14)
+        c.addView(open, lp)
+        return c
+    }
 
     private fun voiceCard(): View {
         val c = card("Voice Typing", "Tap the mic on the keyboard toolbar and speak")
