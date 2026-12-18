@@ -1,3 +1,5 @@
+- NEW: Movies page (first in the menu): browse Trending, Popular, Top Rated and Upcoming, search, see story, cast, trailer and where to watch, and keep a My List that works offline
+- NEW: Movies shows a clear animated warning when mobile data, Wi-Fi or airplane mode blocks the internet, shows saved pages meanwhile and refreshes by itself when internet is back
 - NEW: Status Saver page in the app menu: view statuses full screen, save them to your gallery, share them or post them to your own WhatsApp status
 - NEW: Auto save. After you allow the WhatsApp status folder, new statuses are saved to your gallery by themselves (switch it off in App -> Status Saver)
 - CHANGED: Tool list icons are back to a normal size

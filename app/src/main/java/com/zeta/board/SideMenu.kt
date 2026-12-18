@@ -37,7 +37,7 @@ class SideMenu(
     private val panel = LinearLayout(ctx)
     private val versionText = TextView(ctx)
     private val rows = LinkedHashMap<String, Row>()
-    private var current: String = entries.firstOrNull()?.id ?: ""
+    private var current: String = entries.firstOrNull { it.id == "home" }?.id ?: entries.firstOrNull()?.id ?: ""
 
     var isOpen = false
         private set

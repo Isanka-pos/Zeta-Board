@@ -675,6 +675,7 @@ class MainActivity : Activity() {
     // ---------- category menu ----------
 
     private fun menuEntries(): List<MenuEntry> = listOf(
+        MenuEntry("movies", "Movies", "Search, details, where to watch", R.drawable.ic_movie),
         MenuEntry("home", "Home", "Everything in one place", R.drawable.ic_home),
         MenuEntry("setup", "Setup", "Enable and select the keyboard", R.drawable.ic_keyboard),
         MenuEntry("look", "Appearance", "Themes, shapes, RGB, photo", R.drawable.ic_palette),
@@ -694,6 +695,7 @@ class MainActivity : Activity() {
     private fun onMenuPick(id: String) {
         // open the page first, then slide the menu away, so the tap feels instant
         when (id) {
+            "movies" -> startActivity(Intent(this, MoviesActivity::class.java))
             "sticker" -> startActivity(Intent(this, StickerMakerActivity::class.java))
             "stylename" -> startActivity(Intent(this, StyleNameActivity::class.java))
             "themestore" -> startActivity(Intent(this, ThemeStoreActivity::class.java))

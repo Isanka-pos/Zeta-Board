@@ -22,6 +22,9 @@ val wallpaperUrl: String = ((project.findProperty("wallpaperUrl") as String?)?.t
 val emojimixKey: String = ((project.findProperty("emojimixKey") as String?) ?: "").trim().replace("\"", "")
 val emojimixUrl: String = ((project.findProperty("emojimixUrl") as String?)?.takeIf { it.isNotBlank() } ?: "https://isanka-api.vercel.app")
     .trim().trimEnd('/').replace("\"", "")
+// TMDB key for the Movies screen (free at themoviedb.org). Set from CI with -PtmdbKey=... (GitHub secret TMDB_KEY).
+// Either the short "API Key (v3)" or the long "API Read Access Token" works.
+val tmdbKey: String = ((project.findProperty("tmdbKey") as String?) ?: "").trim().replace("\"", "")
 val repo: String = (project.findProperty("githubRepo") as String?) ?: System.getenv("GITHUB_REPOSITORY") ?: ""
 
 android {
@@ -39,6 +42,7 @@ android {
         buildConfigField("String", "WALLPAPER_URL", "\"$wallpaperUrl\"")
         buildConfigField("String", "EMOJIMIX_KEY", "\"$emojimixKey\"")
         buildConfigField("String", "EMOJIMIX_URL", "\"$emojimixUrl\"")
+        buildConfigField("String", "TMDB_KEY", "\"$tmdbKey\"")
     }
 
     buildFeatures { buildConfig = true }
