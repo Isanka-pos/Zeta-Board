@@ -990,6 +990,7 @@ class MainActivity : Activity() {
         col.orientation = LinearLayout.VERTICAL
         col.setPadding(dp(18), dp(32), dp(18), dp(40))
         put(header(), "*")
+        put(moviesHero(), "home")
         put(updateBannerView(), "*")
         put(setupCard(), "setup")
         put(themeCard(), "look")
@@ -1021,6 +1022,15 @@ class MainActivity : Activity() {
         sv.addView(col)
         scrollRoot = sv
         return sv
+    }
+
+    /** The Movies card at the top of the home page. */
+    private fun moviesHero(): View {
+        val v = MoviesHero(this) { startActivity(Intent(this, MoviesActivity::class.java)) }
+        val lp = LinearLayout.LayoutParams(MATCH, WRAP)
+        lp.topMargin = dp(18)
+        v.layoutParams = lp
+        return v
     }
 
     private fun header(): View {

@@ -77,6 +77,7 @@ class MoviesActivity : Activity() {
     private var lastOff = false
     private var showingCached = false
     private var suppress = false
+    private var moreFailed = false
     private var searchRun: Runnable? = null
     private var cols = 3
 
@@ -100,7 +101,6 @@ class MoviesActivity : Activity() {
         col.addView(chipRow(), LinearLayout.LayoutParams(MATCH, WRAP).also { it.topMargin = dp(10) })
 
         banner = NetBanner(this) { retryNow() }
-        col.addView(banner, LinearLayout.LayoutParams(MATCH, WRAP).also { it.topMargin = dp(10) })
 
         val content = FrameLayout(this)
         grid = GridView(this)
@@ -150,6 +150,9 @@ class MoviesActivity : Activity() {
         detail = DetailPage()
         detail.visibility = View.GONE
         root.addView(detail, FrameLayout.LayoutParams(MATCH, MATCH))
+        val bl = FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM)
+        bl.setMargins(dp(14), 0, dp(14), dp(16))
+        root.addView(banner, bl)
 
         setContentView(root)
         watcher = NetWatcher(this) { st -> onNet(st) }
@@ -161,6 +164,7 @@ class MoviesActivity : Activity() {
     override fun onStart() {
         super.onStart()
         watcher.start()
+        onNet(Net.state(this))
     }
 
     override fun onStop() {
@@ -201,7 +205,7 @@ class MoviesActivity : Activity() {
         back.setImageResource(R.drawable.ic_back)
         back.setColorFilter(Color.WHITE)
         back.setPadding(dp(11), dp(11), dp(11), dp(11))
-        back.background = mvRound(Pal.CARD, dp(23).toFloat(), Pal.STROKE, 1)
+        back.background = GlassDrawable(back, null, dp(23).toFloat())
         back.contentDescription = "Back"
         back.setOnClickListener { onBackPressed() }
         row.addView(back, LinearLayout.LayoutParams(dp(46), dp(46)))
@@ -222,14 +226,6 @@ class MoviesActivity : Activity() {
         names.addView(s)
         row.addView(names, LinearLayout.LayoutParams(0, WRAP, 1f))
 
-        val badge = TextView(this)
-        badge.text = "TMDB"
-        badge.setTextColor(Pal.CYAN)
-        badge.textSize = 11f
-        badge.typeface = Typeface.DEFAULT_BOLD
-        badge.setPadding(dp(10), dp(5), dp(10), dp(5))
-        badge.background = mvRound(Color.TRANSPARENT, dp(14).toFloat(), Pal.CYAN, 1)
-        row.addView(badge, LinearLayout.LayoutParams(WRAP, WRAP))
         return row
     }
 
@@ -375,8 +371,25 @@ class MoviesActivity : Activity() {
     }
 
     private fun retryNow() {
-        banner.hide()
-        reload()
+        if (detail.open) detail.retryIfFailed() else reload()
+        syncBanner()
+    }
+
+    /** Shows the "no internet" card while there is no internet and something on screen needs it. It stays until internet is back. */
+    private fun syncBanner(forceOffline: Boolean = false) {
+        val st = Net.state(this)
+        val off = Net.isOff(st) || forceOffline
+        val needed = detail.open || (mode != 5 && items.isNotEmpty())
+        if (off && needed) {
+            val shown = if (Net.isOff(st) || st == NetState.NO_INTERNET) st else NetState.NO_NETWORK
+            banner.offline(
+                Net.title(shown),
+                if (detail.open) "Some details may be missing until you are back online."
+                else "Showing saved movies. We'll refresh when you're back online."
+            )
+        } else if (off && banner.isOffline) {
+            banner.hide()
+        }
     }
 
     private fun reload() {
@@ -387,10 +400,11 @@ class MoviesActivity : Activity() {
         totalPages = 1
         loading = false
         showingCached = false
+        moreFailed = false
         stateView.hide()
         if (mode == 5) {
-            banner.hide()
             showMyList()
+            syncBanner()
             return
         }
         if (!Tmdb.ready) {
@@ -435,7 +449,7 @@ class MoviesActivity : Activity() {
     }
 
     private fun loadNext() {
-        if (loading || mode == 5 || page >= totalPages || !Tmdb.ready) return
+        if (loading || mode == 5 || page >= totalPages || !Tmdb.ready || moreFailed) return
         loading = true
         val myGen = gen
         val next = page + 1
@@ -461,7 +475,8 @@ class MoviesActivity : Activity() {
             if (pg == 1) {
                 showFailure(f.error ?: "server")
             } else {
-                Toast.makeText(this, "Couldn't load more movies", Toast.LENGTH_SHORT).show()
+                if (!moreFailed) Toast.makeText(this, "Couldn't load more movies", Toast.LENGTH_SHORT).show()
+                moreFailed = true
             }
             return
         }
@@ -484,17 +499,14 @@ class MoviesActivity : Activity() {
             stateView.hide()
         }
 
-        if (f.cached && f.error != null) {
-            showingCached = true
-            val st = Net.state(this)
-            if (f.error == "timeout") {
-                banner.offline("Connection is slow", "Showing saved movies. Tap Retry to try again.")
-            } else {
-                banner.offline(Net.title(st), "Showing saved movies. We'll refresh when you're back online.")
-            }
-        } else if (f.error == null) {
-            showingCached = false
+        showingCached = f.cached && f.error != null
+        val st = Net.state(this)
+        if (f.error == "timeout" && f.cached) {
+            banner.offline("Connection is slow", "Showing saved movies. Tap Retry to try again.")
+        } else if (f.error == null && !Net.isOff(st)) {
             if (banner.isOffline) banner.online()
+        } else {
+            syncBanner(f.cached && f.error == "offline")
         }
     }
 
@@ -516,6 +528,7 @@ class MoviesActivity : Activity() {
                 "We couldn't load movies right now. Please try again in a moment.", true
             )
         }
+        syncBanner()
     }
 
     private fun onNet(st: NetState) {
@@ -524,13 +537,18 @@ class MoviesActivity : Activity() {
             lastOff = true
             if (stateView.showing && stateView.kind == StateView.Kind.OFFLINE) {
                 stateView.show(StateView.Kind.OFFLINE, Net.title(st), Net.hint(st), true)
-            } else if (mode != 5 && items.isNotEmpty()) {
-                banner.offline(Net.title(st), "Showing saved movies. My List works offline.")
             }
+            syncBanner()
         } else if (lastOff) {
             lastOff = false
             banner.online()
-            if (mode != 5 && (stateView.showing || showingCached)) reload()
+            if (mode != 5 && (stateView.showing || showingCached)) {
+                reload()
+            } else if (moreFailed) {
+                moreFailed = false
+                loadNext()
+            }
+            detail.retryIfFailed()
         }
     }
 
@@ -542,7 +560,9 @@ class MoviesActivity : Activity() {
         private val stack = ArrayList<Movie>()
         private val pulses = ArrayList<ValueAnimator>()
         private var curGen = 0
-        private var heartBtn: TextView? = null
+        private var heartBtn: Heart3D? = null
+        private var failed = false
+        private var curMovie: Movie? = null
         private var listBtn: TextView? = null
         var open = false
             private set
@@ -567,6 +587,16 @@ class MoviesActivity : Activity() {
             }
             render(m, null, null)
             fetch(m)
+            syncBanner()
+        }
+
+        /** Called when internet is back: loads the details again if they had failed. */
+        fun retryIfFailed() {
+            val m = curMovie
+            if (open && failed && m != null) {
+                render(m, null, null)
+                fetch(m)
+            }
         }
 
         fun back() {
@@ -593,6 +623,7 @@ class MoviesActivity : Activity() {
             saved = MyList.ids(this@MoviesActivity)
             adapter.notifyDataSetChanged()
             if (mode == 5) showMyList()
+            syncBanner()
         }
 
         private fun stopPulses() {
@@ -651,13 +682,14 @@ class MoviesActivity : Activity() {
 
         private fun toggle(m: Movie) {
             toggleSaved(m)
-            heartBtn?.text = saveText(m)
+            heartBtn?.setLiked(saved.contains(m.id), true)
             listBtn?.text = if (saved.contains(m.id)) "\u2665  In My List" else "\u2661  My List"
         }
 
-        private fun circle(content: View, onClick: () -> Unit): FrameLayout {
+        private fun circle(content: View, backdrop: ImageView?, glass: MutableList<View>, onClick: () -> Unit): FrameLayout {
             val f = FrameLayout(this@MoviesActivity)
-            f.background = mvRound(Color.argb(150, 0, 0, 0), dp(21).toFloat())
+            f.background = GlassDrawable(f, backdrop, dp(21).toFloat())
+            glass.add(f)
             f.setOnClickListener { onClick() }
             f.addView(content, LayoutParams(MATCH, MATCH))
             return f
@@ -672,7 +704,7 @@ class MoviesActivity : Activity() {
                 g.cornerRadius = dp(22).toFloat()
                 b.background = g
             } else {
-                b.background = mvRound(Pal.CARD, dp(22).toFloat(), Pal.STROKE, 1)
+                b.background = GlassDrawable(b, null, dp(22).toFloat())
             }
             b.alpha = if (on) 1f else 0.45f
             if (on) b.setOnClickListener { onClick() }
@@ -681,6 +713,8 @@ class MoviesActivity : Activity() {
 
         private fun render(m: Movie, d: Detail?, err: String?) {
             stopPulses()
+            curMovie = m
+            failed = d == null && err != null
             body.removeAllViews()
             val ctx = this@MoviesActivity
 
@@ -689,7 +723,10 @@ class MoviesActivity : Activity() {
             val bd = ImageView(ctx)
             bd.scaleType = ImageView.ScaleType.CENTER_CROP
             bd.setBackgroundColor(Pal.TILE)
-            MovieImages.load(ctx, Tmdb.img("w780", m.backdrop ?: m.poster), bd)
+            val glass = ArrayList<View>()
+            MovieImages.load(ctx, Tmdb.img("w780", m.backdrop ?: m.poster), bd) {
+                for (g in glass) g.invalidate()
+            }
             head.addView(bd, FrameLayout.LayoutParams(MATCH, MATCH))
             val fade = View(ctx)
             fade.background = GradientDrawable(
@@ -702,15 +739,17 @@ class MoviesActivity : Activity() {
             backIc.setImageResource(R.drawable.ic_back)
             backIc.setColorFilter(Color.WHITE)
             backIc.setPadding(dp(10), dp(10), dp(10), dp(10))
-            val backBtn = circle(backIc) { back() }
+            val backBtn = circle(backIc, bd, glass) { back() }
             val blp = FrameLayout.LayoutParams(dp(42), dp(42), Gravity.TOP or Gravity.START)
             blp.setMargins(dp(14), dp(14), 0, 0)
             head.addView(backBtn, blp)
 
-            val hb = text(saveText(m), 20f, MV_RED)
-            hb.gravity = Gravity.CENTER
+            val hb = Heart3D(ctx)
+            hb.setLiked(saved.contains(m.id), false)
             heartBtn = hb
-            val heartWrap = circle(hb) { toggle(m) }
+            val hbBox = FrameLayout(ctx)
+            hbBox.addView(hb, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER))
+            val heartWrap = circle(hbBox, bd, glass) { toggle(m) }
             val hlp = FrameLayout.LayoutParams(dp(42), dp(42), Gravity.TOP or Gravity.END)
             hlp.setMargins(0, dp(14), dp(14), 0)
             head.addView(heartWrap, hlp)
@@ -720,13 +759,12 @@ class MoviesActivity : Activity() {
             val info = LinearLayout(ctx)
             info.orientation = LinearLayout.HORIZONTAL
             info.setPadding(dp(16), 0, dp(16), 0)
-            val poster = ImageView(ctx)
-            poster.scaleType = ImageView.ScaleType.CENTER_CROP
-            poster.background = mvRound(Pal.TILE, dp(14).toFloat(), Pal.STROKE, 1)
-            poster.clipToOutline = true
-            poster.outlineProvider = ViewOutlineProvider.BACKGROUND
-            MovieImages.load(ctx, Tmdb.img("w342", m.poster), poster)
-            val plp = LinearLayout.LayoutParams(dp(104), dp(156))
+            // the whole poster, as a 3D card that rises over the picture
+            info.clipChildren = false
+            info.clipToPadding = false
+            val poster = PosterPic(ctx)
+            MovieImages.load(ctx, Tmdb.img("w342", m.poster), poster.image)
+            val plp = LinearLayout.LayoutParams(dp(112), WRAP)
             plp.topMargin = -dp(64)
             info.addView(poster, plp)
 
@@ -797,11 +835,9 @@ class MoviesActivity : Activity() {
                 card.gravity = Gravity.CENTER_VERTICAL
                 card.setPadding(dp(12), dp(10), dp(12), dp(10))
                 card.background = mvRound(Color.parseColor("#3A1424"), dp(16).toFloat(), MV_RED, 1)
-                if (offline) {
-                    card.addView(WifiOffIcon(ctx), LinearLayout.LayoutParams(dp(36), dp(36)))
-                } else {
-                    card.addView(text("\u26A0\uFE0F", 22f, Color.WHITE), LinearLayout.LayoutParams(dp(36), WRAP))
-                }
+                val ic3 = Icon3D(ctx)
+                ic3.kind = if (offline) Icon3D.Kind.OFFLINE else Icon3D.Kind.WARN
+                card.addView(ic3, LinearLayout.LayoutParams(dp(54), dp(54)))
                 val tx = LinearLayout(ctx)
                 tx.orientation = LinearLayout.VERTICAL
                 tx.setPadding(dp(10), 0, dp(8), 0)

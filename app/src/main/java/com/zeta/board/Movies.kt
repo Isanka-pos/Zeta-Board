@@ -367,7 +367,7 @@ object MovieImages {
     private val pool = Executors.newFixedThreadPool(4)
     private val ui = Handler(Looper.getMainLooper())
 
-    fun load(c: Context, url: String?, iv: ImageView, fade: Boolean = true) {
+    fun load(c: Context, url: String?, iv: ImageView, fade: Boolean = true, onDone: (() -> Unit)? = null) {
         iv.tag = url
         iv.animate().cancel()
         if (url == null) {
@@ -378,6 +378,7 @@ object MovieImages {
         if (hit != null) {
             iv.setImageBitmap(hit)
             iv.alpha = 1f
+            onDone?.invoke()
             return
         }
         iv.setImageDrawable(null)
@@ -395,6 +396,7 @@ object MovieImages {
                         } else {
                             iv.alpha = 1f
                         }
+                        onDone?.invoke()
                     }
                 }
             }

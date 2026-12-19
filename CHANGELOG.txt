@@ -1,3 +1,5 @@
+- NEW: Movies card with 3D posters at the top of the home page (tap Visit), and 3D poster cards and a 3D heart in Movies
+- CHANGED: The no-internet warning in Movies has a new 3D icon design and stays on screen until internet is back
 - NEW: Movies page (first in the menu): browse Trending, Popular, Top Rated and Upcoming, search, see story, cast, trailer and where to watch, and keep a My List that works offline
 - NEW: Movies shows a clear animated warning when mobile data, Wi-Fi or airplane mode blocks the internet, shows saved pages meanwhile and refreshes by itself when internet is back
 - NEW: Status Saver page in the app menu: view statuses full screen, save them to your gallery, share them or post them to your own WhatsApp status

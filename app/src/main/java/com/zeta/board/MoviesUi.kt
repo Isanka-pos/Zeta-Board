@@ -2,25 +2,38 @@ package com.zeta.board
 
 import android.animation.ValueAnimator
 import android.content.Context
+import android.graphics.Bitmap
 import android.graphics.Canvas
+import android.graphics.ColorFilter
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Matrix
+import android.graphics.Path
+import android.graphics.PixelFormat
 import android.graphics.RectF
+import android.graphics.Shader
 import android.graphics.Typeface
+import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewOutlineProvider
 import android.view.animation.LinearInterpolator
 import android.view.animation.OvershootInterpolator
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
 
 val MV_GOLD: Int = Color.parseColor("#FFC83D")
 val MV_RED: Int = Color.parseColor("#FF5C7A")
@@ -33,25 +46,84 @@ fun mvRound(color: Int, radiusPx: Float, stroke: Int = 0, strokePx: Int = 0): Gr
     return g
 }
 
-/** A Wi-Fi symbol with a red slash whose waves pulse one after another. */
-class WifiOffIcon(ctx: Context) : View(ctx) {
-    private val p = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        style = Paint.Style.STROKE
-        strokeCap = Paint.Cap.ROUND
-    }
+private fun mvAlpha(color: Int, f: Float): Int =
+    Color.argb((Color.alpha(color) * f).toInt().coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
+
+/**
+ * A glossy 3D icon tile: a thick rounded tile with a shine, a symbol on it and a soft shadow.
+ * It floats up and down and turns gently left and right.
+ */
+class Icon3D(ctx: Context) : View(ctx) {
+    enum class Kind { OFFLINE, ONLINE, WARN, PLAY }
+
+    private val d = ctx.resources.displayMetrics.density
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rf = RectF()
+    private val tri = Path()
     private var t = 0f
     private var anim: ValueAnimator? = null
+    private var face: LinearGradient? = null
+    private var gloss: LinearGradient? = null
+
+    var kind: Kind = Kind.OFFLINE
+        set(v) {
+            field = v
+            rebuild()
+            invalidate()
+        }
+
+    init {
+        cameraDistance = 9000f * d
+    }
+
+    private fun topColor() = when (kind) {
+        Kind.OFFLINE -> Color.parseColor("#FF8AA0")
+        Kind.ONLINE -> Color.parseColor("#6EF0A5")
+        Kind.WARN -> Color.parseColor("#FFD36B")
+        Kind.PLAY -> Color.parseColor("#B79BFF")
+    }
+
+    private fun bottomColor() = when (kind) {
+        Kind.OFFLINE -> Color.parseColor("#E0284F")
+        Kind.ONLINE -> Color.parseColor("#17A34A")
+        Kind.WARN -> Color.parseColor("#F59E0B")
+        Kind.PLAY -> Color.parseColor("#6D3BEA")
+    }
+
+    private fun depthColor() = when (kind) {
+        Kind.OFFLINE -> Color.parseColor("#8F1535")
+        Kind.ONLINE -> Color.parseColor("#0B6B31")
+        Kind.WARN -> Color.parseColor("#9A5B00")
+        Kind.PLAY -> Color.parseColor("#3B1D9A")
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        rebuild()
+    }
+
+    private fun rebuild() {
+        val s = min(width, height).toFloat()
+        if (s <= 0f) return
+        val pw = s * 0.72f
+        val top0 = s * 0.05f
+        face = LinearGradient(0f, top0, 0f, top0 + pw, topColor(), bottomColor(), Shader.TileMode.CLAMP)
+        gloss = LinearGradient(
+            0f, top0, 0f, top0 + pw * 0.55f,
+            Color.argb(120, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP
+        )
+    }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (anim != null) return
         val a = ValueAnimator.ofFloat(0f, 1f)
-        a.duration = 1500
+        a.duration = 2600
         a.repeatCount = ValueAnimator.INFINITE
         a.interpolator = LinearInterpolator()
         a.addUpdateListener {
             t = it.animatedValue as Float
+            rotationY = (sin(t * 2f * PI) * 14.0).toFloat()
             invalidate()
         }
         a.start()
@@ -61,67 +133,472 @@ class WifiOffIcon(ctx: Context) : View(ctx) {
     override fun onDetachedFromWindow() {
         anim?.cancel()
         anim = null
+        rotationY = 0f
         super.onDetachedFromWindow()
     }
 
     override fun onDraw(c: Canvas) {
         val w = width.toFloat()
         val h = height.toFloat()
-        if (w <= 0f || h <= 0f) return
-        val cx = w / 2f
-        val cy = h * 0.74f
-        p.strokeWidth = w * 0.075f
-        for (i in 0..2) {
-            val r = w * (0.2f + 0.15f * i)
-            val x = abs(t * 3f - (i + 0.5f))
-            val a = 0.25f + 0.75f * max(0f, 1f - x)
-            p.color = Pal.CYAN
-            p.alpha = (255 * a).toInt()
-            rf.set(cx - r, cy - r, cx + r, cy + r)
-            c.drawArc(rf, 225f, 90f, false, p)
+        val s = min(w, h)
+        if (s <= 0f) return
+        val pw = s * 0.72f
+        val left = (w - pw) / 2f
+        val top0 = s * 0.05f
+        val depth = s * 0.07f
+        val rad = pw * 0.26f
+        val ph = (t * 2f * PI).toFloat()
+        val bob = sin(ph) * s * 0.022f
+
+        // soft shadow on the ground, smaller while the tile floats higher
+        val sc = 1f + bob / s * 3f
+        for (i in 2 downTo 0) {
+            p.style = Paint.Style.FILL
+            p.shader = null
+            p.color = Color.argb(34, 0, 0, 0)
+            val sw = pw * 0.82f * sc + i * s * 0.05f
+            val sh = s * 0.07f * sc + i * s * 0.02f
+            val cy = top0 + pw + depth + s * 0.075f
+            rf.set(w / 2f - sw / 2f, cy - sh / 2f, w / 2f + sw / 2f, cy + sh / 2f)
+            c.drawOval(rf, p)
         }
+
+        c.save()
+        c.translate(0f, bob)
+        // the thick side of the tile
         p.style = Paint.Style.FILL
-        p.color = Pal.CYAN
-        p.alpha = 255
-        c.drawCircle(cx, cy, w * 0.055f, p)
+        p.color = depthColor()
+        val steps = max(3, (depth / d).toInt())
+        for (i in steps downTo 1) {
+            val off = depth * i / steps
+            rf.set(left, top0 + off, left + pw, top0 + off + pw)
+            c.drawRoundRect(rf, rad, rad, p)
+        }
+        // the face
+        rf.set(left, top0, left + pw, top0 + pw)
+        p.shader = face
+        c.drawRoundRect(rf, rad, rad, p)
+        // the shine
+        rf.set(left, top0, left + pw, top0 + pw * 0.55f)
+        p.shader = gloss
+        c.drawRoundRect(rf, rad, rad, p)
+        p.shader = null
+        // the lit edge
         p.style = Paint.Style.STROKE
-        p.strokeWidth = w * 0.085f
-        p.color = MV_RED
-        p.alpha = 255
-        c.drawLine(w * 0.2f, h * 0.14f, w * 0.8f, h * 0.88f, p)
+        p.strokeWidth = d * 1.4f
+        p.color = Color.argb(120, 255, 255, 255)
+        rf.set(left + d * 0.7f, top0 + d * 0.7f, left + pw - d * 0.7f, top0 + pw - d * 0.7f)
+        c.drawRoundRect(rf, rad, rad, p)
+
+        val cx = left + pw / 2f
+        val cy = top0 + pw / 2f
+        // the symbol: first its shadow, then the white symbol
+        c.save()
+        c.translate(0f, depth * 0.45f)
+        glyph(c, cx, cy, pw, Color.argb(85, 0, 0, 0), ph)
+        c.restore()
+        glyph(c, cx, cy, pw, Color.WHITE, ph)
+        c.restore()
+    }
+
+    private fun glyph(c: Canvas, cx: Float, cy: Float, pw: Float, color: Int, ph: Float) {
+        p.shader = null
+        p.strokeCap = Paint.Cap.ROUND
+        p.strokeJoin = Paint.Join.ROUND
+        when (kind) {
+            Kind.OFFLINE -> {
+                val wy = cy + pw * 0.16f
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = pw * 0.075f
+                val x = t * 3f
+                for (i in 0..2) {
+                    val r = pw * (0.13f + 0.115f * i)
+                    val a = 0.3f + 0.7f * max(0f, 1f - abs(x - (i + 0.5f)))
+                    p.color = mvAlpha(color, a)
+                    rf.set(cx - r, wy - r, cx + r, wy + r)
+                    c.drawArc(rf, 225f, 90f, false, p)
+                }
+                p.color = color
+                p.style = Paint.Style.FILL
+                c.drawCircle(cx, wy, pw * 0.045f, p)
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = pw * 0.09f
+                c.drawLine(cx - pw * 0.27f, cy - pw * 0.25f, cx + pw * 0.27f, cy + pw * 0.29f, p)
+            }
+            Kind.ONLINE -> {
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = pw * 0.115f
+                p.color = color
+                tri.reset()
+                tri.moveTo(cx - pw * 0.2f, cy + pw * 0.02f)
+                tri.lineTo(cx - pw * 0.05f, cy + pw * 0.17f)
+                tri.lineTo(cx + pw * 0.22f, cy - pw * 0.14f)
+                c.drawPath(tri, p)
+            }
+            Kind.WARN -> {
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = pw * 0.125f
+                p.color = color
+                c.drawLine(cx, cy - pw * 0.23f, cx, cy + pw * 0.05f, p)
+                p.style = Paint.Style.FILL
+                c.drawCircle(cx, cy + pw * 0.21f, pw * 0.07f, p)
+            }
+            Kind.PLAY -> {
+                p.style = Paint.Style.STROKE
+                p.strokeWidth = pw * 0.07f
+                p.color = color
+                c.drawCircle(cx, cy, pw * 0.27f, p)
+                p.style = Paint.Style.FILL
+                tri.reset()
+                tri.moveTo(cx - pw * 0.07f, cy - pw * 0.14f)
+                tri.lineTo(cx - pw * 0.07f, cy + pw * 0.14f)
+                tri.lineTo(cx + pw * 0.15f, cy)
+                tri.close()
+                c.drawPath(tri, p)
+            }
+        }
     }
 }
 
-/** A poster in the movie grid: picture, title, rating and a heart when it is in My List. */
+/** A 3D heart. Liked: glossy red with a pop and a little burst. Not liked: a glass heart outline. */
+class Heart3D(ctx: Context) : View(ctx) {
+    private val d = ctx.resources.displayMetrics.density
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val heart = Path()
+    private val rf = RectF()
+    private var face: LinearGradient? = null
+    private var pop = 1f
+    private var burst = 1f
+    private var popAnim: ValueAnimator? = null
+    private var burstAnim: ValueAnimator? = null
+
+    var liked: Boolean = false
+        private set
+
+    fun setLiked(v: Boolean, animate: Boolean) {
+        val was = liked
+        liked = v
+        if (animate && v && !was) {
+            popAnim?.cancel()
+            val a = ValueAnimator.ofFloat(0.6f, 1f)
+            a.duration = 480
+            a.interpolator = OvershootInterpolator(3.2f)
+            a.addUpdateListener {
+                pop = it.animatedValue as Float
+                invalidate()
+            }
+            a.start()
+            popAnim = a
+            burstAnim?.cancel()
+            val b = ValueAnimator.ofFloat(0f, 1f)
+            b.duration = 560
+            b.addUpdateListener {
+                burst = it.animatedValue as Float
+                invalidate()
+            }
+            b.start()
+            burstAnim = b
+        } else if (animate && !v && was) {
+            popAnim?.cancel()
+            val a = ValueAnimator.ofFloat(1.2f, 1f)
+            a.duration = 220
+            a.addUpdateListener {
+                pop = it.animatedValue as Float
+                invalidate()
+            }
+            a.start()
+            popAnim = a
+        } else {
+            pop = 1f
+            burst = 1f
+        }
+        invalidate()
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        val s = min(w, h).toFloat()
+        val cx = w / 2f
+        val cy = h / 2f + s * 0.03f
+        heart.reset()
+        heart.moveTo(cx, cy + s * 0.34f)
+        heart.cubicTo(cx - s * 0.66f, cy + s * 0.08f, cx - s * 0.58f, cy - s * 0.46f, cx, cy - s * 0.15f)
+        heart.cubicTo(cx + s * 0.58f, cy - s * 0.46f, cx + s * 0.66f, cy + s * 0.08f, cx, cy + s * 0.34f)
+        heart.close()
+        face = LinearGradient(
+            0f, cy - s * 0.4f, 0f, cy + s * 0.36f,
+            Color.parseColor("#FF9DB1"), Color.parseColor("#E11D48"), Shader.TileMode.CLAMP
+        )
+    }
+
+    override fun onDetachedFromWindow() {
+        popAnim?.cancel()
+        burstAnim?.cancel()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val s = min(w, h)
+        if (s <= 0f) return
+        val cx = w / 2f
+        val cy = h / 2f
+        c.save()
+        c.scale(pop, pop, cx, cy)
+        // thick side
+        p.style = Paint.Style.FILL
+        p.shader = null
+        val depth = s * 0.075f
+        p.color = if (liked) Color.parseColor("#9F1239") else Color.argb(70, 0, 0, 0)
+        val steps = max(3, (depth / d).toInt())
+        for (i in steps downTo 1) {
+            c.save()
+            c.translate(0f, depth * i / steps)
+            c.drawPath(heart, p)
+            c.restore()
+        }
+        // face
+        if (liked) {
+            p.shader = face
+            c.drawPath(heart, p)
+            p.shader = null
+        } else {
+            p.color = Color.argb(40, 255, 255, 255)
+            c.drawPath(heart, p)
+        }
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = s * 0.055f
+        p.strokeJoin = Paint.Join.ROUND
+        p.color = if (liked) Color.argb(110, 255, 255, 255) else Color.argb(210, 255, 255, 255)
+        c.drawPath(heart, p)
+        // shine
+        p.style = Paint.Style.FILL
+        p.color = Color.argb(if (liked) 150 else 90, 255, 255, 255)
+        rf.set(cx - s * 0.36f, cy - s * 0.27f, cx - s * 0.12f, cy - s * 0.12f)
+        c.save()
+        c.rotate(-32f, rf.centerX(), rf.centerY())
+        c.drawOval(rf, p)
+        c.restore()
+        c.restore()
+        // little burst when it becomes liked
+        if (burst < 1f) {
+            for (i in 0 until 8) {
+                val ang = (i * 45f) * (PI / 180.0)
+                val r = s * (0.38f + 0.34f * burst)
+                p.color = if (i % 2 == 0) Color.argb(((1f - burst) * 255).toInt(), 255, 112, 140)
+                else Color.argb(((1f - burst) * 255).toInt(), 255, 200, 61)
+                val rr = s * 0.045f * (1f - burst * 0.5f)
+                c.drawCircle(cx + (Math.cos(ang) * r).toFloat(), cy + (Math.sin(ang) * r).toFloat(), rr, p)
+            }
+        }
+    }
+}
+
+/** The soft shadow and the thick right and bottom edge of a 3D card. */
+fun mvDrawCardEdge(c: Canvas, p: Paint, rf: RectF, width: Int, height: Int, depth: Float, rad: Float, d: Float) {
+    val fw = width - depth * 0.55f
+    val fh = height - depth
+    if (fw <= 0f || fh <= 0f) return
+    p.style = Paint.Style.FILL
+    p.shader = null
+    for (i in 3 downTo 0) {
+        p.color = Color.argb(24, 0, 0, 0)
+        rf.set(depth * 0.1f - i * d, depth * 0.8f - i * d, fw + depth * 0.55f + i * d, fh + depth + i * d * 1.5f)
+        c.drawRoundRect(rf, rad + i * d, rad + i * d, p)
+    }
+    p.color = Color.parseColor("#2A1E5E")
+    rf.set(depth * 0.55f, depth, fw + depth * 0.55f, fh + depth)
+    c.drawRoundRect(rf, rad, rad, p)
+}
+
+/** A whole poster picture (nothing cut off) as a 3D card. Used on the movie page. */
+class PosterPic(ctx: Context) : FrameLayout(ctx) {
+    private val d = ctx.resources.displayMetrics.density
+    private val depth = 5f * d
+    private val rad = 14f * d
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rf = RectF()
+    val image = ImageView(ctx)
+
+    init {
+        setWillNotDraw(false)
+        clipChildren = false
+        clipToPadding = false
+        val face = FrameLayout(ctx)
+        face.background = mvRound(Pal.TILE, rad, Pal.STROKE, d.toInt().coerceAtLeast(1))
+        face.clipToOutline = true
+        face.outlineProvider = ViewOutlineProvider.BACKGROUND
+        val flp = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        flp.setMargins(0, 0, (depth * 0.55f).toInt(), depth.toInt())
+        addView(face, flp)
+        image.scaleType = ImageView.ScaleType.CENTER_CROP
+        face.addView(image, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        val shine = View(ctx)
+        val sg = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.argb(85, 255, 255, 255), Color.argb(0, 255, 255, 255), Color.argb(0, 255, 255, 255))
+        )
+        sg.cornerRadius = rad
+        shine.background = sg
+        face.addView(shine, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    override fun onMeasure(widthSpec: Int, heightSpec: Int) {
+        val w = MeasureSpec.getSize(widthSpec)
+        val faceW = w - depth * 0.55f
+        super.onMeasure(
+            MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec((faceW * 1.5f + depth).toInt(), MeasureSpec.EXACTLY)
+        )
+    }
+
+    override fun onDraw(c: Canvas) {
+        mvDrawCardEdge(c, p, rf, width, height, depth, rad, d)
+    }
+}
+
+/**
+ * Frosted glass like Apple's: it shows a blurred copy of the picture behind the button, a white tint,
+ * a soft light from the top and a thin bright edge. With no picture it is a frosted tint over the page.
+ * Use it as the background of a view that sits in the same parent as [src].
+ */
+class GlassDrawable(private val host: View, private val src: ImageView?, private val corner: Float) : Drawable() {
+    private val d = host.resources.displayMetrics.density
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val bp = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val path = Path()
+    private val rf = RectF()
+    private val mat = Matrix()
+    private var blurSrc: Bitmap? = null
+    private var blurred: Bitmap? = null
+    private var sheen: LinearGradient? = null
+    private var sheenH = -1f
+
+    /** A tiny copy of the picture; drawn large with filtering it looks blurred. Made once per picture. */
+    private fun blur(): Bitmap? {
+        val b = (src?.drawable as? BitmapDrawable)?.bitmap ?: return null
+        if (b !== blurSrc) {
+            blurSrc = b
+            blurred = try {
+                val w1 = max(8, b.width / 20)
+                val h1 = max(8, b.height / 20)
+                val s1 = Bitmap.createScaledBitmap(b, w1, h1, true)
+                Bitmap.createScaledBitmap(s1, max(4, w1 / 2), max(4, h1 / 2), true)
+            } catch (e: Exception) {
+                null
+            }
+        }
+        return blurred
+    }
+
+    override fun draw(c: Canvas) {
+        val b = bounds
+        if (b.isEmpty) return
+        rf.set(b)
+        val r = min(corner, min(rf.width(), rf.height()) / 2f)
+        path.reset()
+        path.addRoundRect(rf, r, r, Path.Direction.CW)
+        c.save()
+        c.clipPath(path)
+
+        val bl = blur()
+        val s = src
+        p.style = Paint.Style.FILL
+        p.shader = null
+        if (s != null && bl != null && s.width > 0 && s.height > 0) {
+            val vw = s.width.toFloat()
+            val vh = s.height.toFloat()
+            val sc = max(vw / bl.width, vh / bl.height)
+            mat.reset()
+            mat.setScale(sc, sc)
+            mat.postTranslate((vw - bl.width * sc) / 2f - (host.x - s.x), (vh - bl.height * sc) / 2f - (host.y - s.y))
+            c.drawBitmap(bl, mat, bp)
+            p.color = Color.argb(50, 0, 0, 0)
+            c.drawRect(rf, p)
+            p.color = Color.argb(44, 255, 255, 255)
+            c.drawRect(rf, p)
+        } else {
+            p.color = Color.argb(30, 255, 255, 255)
+            c.drawRect(rf, p)
+        }
+        if (sheen == null || sheenH != rf.height()) {
+            sheenH = rf.height()
+            sheen = LinearGradient(
+                0f, rf.top, 0f, rf.bottom,
+                Color.argb(80, 255, 255, 255), Color.argb(6, 255, 255, 255), Shader.TileMode.CLAMP
+            )
+        }
+        p.shader = sheen
+        c.drawRect(rf, p)
+        p.shader = null
+        c.restore()
+
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = d * 1.1f
+        p.color = Color.argb(115, 255, 255, 255)
+        rf.inset(d * 0.55f, d * 0.55f)
+        path.reset()
+        path.addRoundRect(rf, max(0f, r - d * 0.55f), max(0f, r - d * 0.55f), Path.Direction.CW)
+        c.drawPath(path, p)
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(colorFilter: ColorFilter?) {}
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
+}
+
+/** A poster in the movie grid: a thick 3D card with a shine, the picture, title, rating and a heart. */
 class PosterCell(ctx: Context) : FrameLayout(ctx) {
     private val d = ctx.resources.displayMetrics.density
+    private val depth = 5f * d
+    private val rad = 14f * d
+    private val face = FrameLayout(ctx)
     private val img = ImageView(ctx)
     private val title = TextView(ctx)
     private val rating = TextView(ctx)
-    private val heart = TextView(ctx)
+    private val heart = Heart3D(ctx)
     private val letter = TextView(ctx)
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rf = RectF()
 
     init {
-        val r = 14f * d
-        background = mvRound(Pal.TILE, r, Pal.STROKE, d.toInt().coerceAtLeast(1))
-        clipToOutline = true
-        outlineProvider = android.view.ViewOutlineProvider.BACKGROUND
+        setWillNotDraw(false)
+        clipChildren = false
+        clipToPadding = false
+        cameraDistance = 12000f * d
+
+        face.background = mvRound(Pal.TILE, rad, Pal.STROKE, d.toInt().coerceAtLeast(1))
+        face.clipToOutline = true
+        face.outlineProvider = ViewOutlineProvider.BACKGROUND
+        val flp = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
+        flp.setMargins(0, 0, (depth * 0.55f).toInt(), depth.toInt())
+        addView(face, flp)
 
         letter.gravity = Gravity.CENTER
-        letter.setTextColor(Pal.MUTED)
         letter.textSize = 28f
         letter.text = "\uD83C\uDFAC"
-        addView(letter, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        face.addView(letter, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         img.scaleType = ImageView.ScaleType.CENTER_CROP
-        addView(img, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        face.addView(img, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+
+        val shine = View(ctx)
+        val sg = GradientDrawable(
+            GradientDrawable.Orientation.TL_BR,
+            intArrayOf(Color.argb(85, 255, 255, 255), Color.argb(0, 255, 255, 255), Color.argb(0, 255, 255, 255))
+        )
+        sg.cornerRadius = rad
+        shine.background = sg
+        face.addView(shine, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
         val scrim = View(ctx)
         scrim.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
             intArrayOf(Color.TRANSPARENT, Color.argb(235, 8, 5, 20))
         )
-        addView(scrim, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (84 * d).toInt(), Gravity.BOTTOM))
+        face.addView(scrim, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (84 * d).toInt(), Gravity.BOTTOM))
 
         title.setTextColor(Color.WHITE)
         title.textSize = 12.5f
@@ -129,7 +606,7 @@ class PosterCell(ctx: Context) : FrameLayout(ctx) {
         title.maxLines = 2
         title.ellipsize = android.text.TextUtils.TruncateAt.END
         title.setPadding((8 * d).toInt(), 0, (8 * d).toInt(), (8 * d).toInt())
-        addView(title, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        face.addView(title, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
 
         rating.setTextColor(MV_GOLD)
         rating.textSize = 11f
@@ -138,27 +615,43 @@ class PosterCell(ctx: Context) : FrameLayout(ctx) {
         rating.background = mvRound(Color.argb(190, 0, 0, 0), 10f * d)
         val rlp = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END)
         rlp.setMargins(0, (6 * d).toInt(), (6 * d).toInt(), 0)
-        addView(rating, rlp)
+        face.addView(rating, rlp)
 
-        heart.text = "\u2665"
-        heart.setTextColor(MV_RED)
-        heart.textSize = 16f
-        heart.setPadding((6 * d).toInt(), (1 * d).toInt(), (6 * d).toInt(), (1 * d).toInt())
-        heart.background = mvRound(Color.argb(190, 0, 0, 0), 10f * d)
-        val hlp = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.START)
-        hlp.setMargins((6 * d).toInt(), (6 * d).toInt(), 0, 0)
-        addView(heart, hlp)
+        heart.setLiked(true, false)
+        val hlp = LayoutParams((28 * d).toInt(), (28 * d).toInt(), Gravity.TOP or Gravity.START)
+        hlp.setMargins((4 * d).toInt(), (4 * d).toInt(), 0, 0)
+        face.addView(heart, hlp)
     }
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val w = MeasureSpec.getSize(widthSpec)
+        val faceW = w - depth * 0.55f
         super.onMeasure(
             MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec((w * 1.5f).toInt(), MeasureSpec.EXACTLY)
+            MeasureSpec.makeMeasureSpec((faceW * 1.5f + depth).toInt(), MeasureSpec.EXACTLY)
         )
     }
 
+    override fun onDraw(c: Canvas) {
+        mvDrawCardEdge(c, p, rf, width, height, depth, rad, d)
+    }
+
+    override fun setPressed(pressed: Boolean) {
+        super.setPressed(pressed)
+        animate().cancel()
+        if (pressed) {
+            animate().scaleX(0.94f).scaleY(0.94f).rotationX(7f).setDuration(110).start()
+        } else {
+            animate().scaleX(1f).scaleY(1f).rotationX(0f).setDuration(280)
+                .setInterpolator(OvershootInterpolator(2.2f)).start()
+        }
+    }
+
     fun bind(m: Movie, saved: Boolean) {
+        animate().cancel()
+        scaleX = 1f
+        scaleY = 1f
+        rotationX = 0f
         title.text = if (m.year.isNotEmpty()) m.title + " (" + m.year + ")" else m.title
         rating.visibility = if (m.rating > 0.0) View.VISIBLE else View.GONE
         rating.text = "\u2605 " + String.format(java.util.Locale.US, "%.1f", m.rating)
@@ -169,11 +662,10 @@ class PosterCell(ctx: Context) : FrameLayout(ctx) {
     }
 }
 
-/** A red card that slides in when internet goes away and turns green when it comes back. */
+/** A glass card at the bottom of the screen. It stays while there is no internet and turns green when it is back. */
 class NetBanner(ctx: Context, private val onRetry: () -> Unit) : LinearLayout(ctx) {
     private val d = ctx.resources.displayMetrics.density
-    private val icon = WifiOffIcon(ctx)
-    private val ok = TextView(ctx)
+    private val icon = Icon3D(ctx)
     private val title = TextView(ctx)
     private val sub = TextView(ctx)
     private val retry = TextView(ctx)
@@ -184,25 +676,20 @@ class NetBanner(ctx: Context, private val onRetry: () -> Unit) : LinearLayout(ct
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
-        setPadding((12 * d).toInt(), (10 * d).toInt(), (12 * d).toInt(), (10 * d).toInt())
+        setPadding((8 * d).toInt(), (6 * d).toInt(), (12 * d).toInt(), (6 * d).toInt())
+        elevation = 14f * d
         visibility = View.GONE
+        isClickable = true
 
-        addView(icon, LayoutParams((38 * d).toInt(), (38 * d).toInt()))
-        ok.text = "\u2713"
-        ok.setTextColor(Pal.GREEN)
-        ok.textSize = 26f
-        ok.typeface = Typeface.DEFAULT_BOLD
-        ok.gravity = Gravity.CENTER
-        ok.visibility = View.GONE
-        addView(ok, LayoutParams((38 * d).toInt(), (38 * d).toInt()))
+        addView(icon, LayoutParams((60 * d).toInt(), (60 * d).toInt()))
 
         val col = LinearLayout(ctx)
         col.orientation = VERTICAL
-        col.setPadding((10 * d).toInt(), 0, (8 * d).toInt(), 0)
+        col.setPadding((6 * d).toInt(), 0, (8 * d).toInt(), 0)
         title.setTextColor(Color.WHITE)
-        title.textSize = 14f
+        title.textSize = 14.5f
         title.typeface = Typeface.DEFAULT_BOLD
-        sub.setTextColor(Color.parseColor("#E6D9F2"))
+        sub.setTextColor(Color.parseColor("#CFC6E6"))
         sub.textSize = 11.5f
         col.addView(title)
         col.addView(sub)
@@ -212,46 +699,44 @@ class NetBanner(ctx: Context, private val onRetry: () -> Unit) : LinearLayout(ct
         retry.setTextColor(Color.WHITE)
         retry.textSize = 12.5f
         retry.typeface = Typeface.DEFAULT_BOLD
-        retry.setPadding((12 * d).toInt(), (7 * d).toInt(), (12 * d).toInt(), (7 * d).toInt())
-        retry.background = mvRound(Color.argb(60, 255, 255, 255), 16f * d)
+        retry.setPadding((14 * d).toInt(), (8 * d).toInt(), (14 * d).toInt(), (8 * d).toInt())
+        retry.background = mvRound(Color.argb(70, 255, 255, 255), 18f * d)
         retry.setOnClickListener { onRetry() }
         addView(retry, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
     }
+
+    val isOffline: Boolean get() = state == 1
 
     fun offline(t: String, s: String) {
         handler.removeCallbacks(hideRun)
         state = 1
         title.text = t
         sub.text = s
-        background = mvRound(Color.parseColor("#3A1424"), 18f * d, MV_RED, d.toInt().coerceAtLeast(1))
-        icon.visibility = View.VISIBLE
-        ok.visibility = View.GONE
+        icon.kind = Icon3D.Kind.OFFLINE
+        background = mvRound(Color.argb(248, 30, 14, 40), 26f * d, Color.argb(210, 255, 92, 122), (1.5f * d).toInt())
         retry.visibility = View.VISIBLE
         show()
     }
 
-    /** Only does something when the offline card is showing. */
+    /** Only does something while the offline card is showing. */
     fun online() {
         if (state != 1) return
         state = 2
         title.text = "Back online"
         sub.text = "Refreshing your movies\u2026"
-        background = mvRound(Color.parseColor("#0F3326"), 18f * d, Pal.GREEN, d.toInt().coerceAtLeast(1))
-        icon.visibility = View.GONE
-        ok.visibility = View.VISIBLE
+        icon.kind = Icon3D.Kind.ONLINE
+        background = mvRound(Color.argb(248, 10, 36, 28), 26f * d, Color.argb(210, 74, 222, 128), (1.5f * d).toInt())
         retry.visibility = View.GONE
         handler.removeCallbacks(hideRun)
-        handler.postDelayed(hideRun, 1800)
+        handler.postDelayed(hideRun, 2000)
     }
-
-    val isOffline: Boolean get() = state == 1
 
     fun hide() {
         handler.removeCallbacks(hideRun)
         state = 0
         if (visibility != View.VISIBLE) return
         animate().cancel()
-        animate().alpha(0f).translationY(-12f * d).setDuration(180).withEndAction {
+        animate().alpha(0f).translationY(28f * d).setDuration(220).withEndAction {
             if (state == 0) visibility = View.GONE
         }.start()
     }
@@ -261,8 +746,8 @@ class NetBanner(ctx: Context, private val onRetry: () -> Unit) : LinearLayout(ct
         if (visibility == View.VISIBLE && alpha == 1f && translationY == 0f) return
         visibility = View.VISIBLE
         alpha = 0f
-        translationY = -16f * d
-        animate().alpha(1f).translationY(0f).setDuration(340).setInterpolator(OvershootInterpolator(1.3f)).start()
+        translationY = 40f * d
+        animate().alpha(1f).translationY(0f).setDuration(420).setInterpolator(OvershootInterpolator(1.2f)).start()
     }
 
     override fun onDetachedFromWindow() {
@@ -271,13 +756,12 @@ class NetBanner(ctx: Context, private val onRetry: () -> Unit) : LinearLayout(ct
     }
 }
 
-/** Big centred message used for "offline", "nothing found" and "something went wrong". */
+/** Big centred message used for "offline", "nothing found" and "something went wrong", with a 3D icon. */
 class StateView(ctx: Context, private val onRetry: () -> Unit) : LinearLayout(ctx) {
     enum class Kind { OFFLINE, EMPTY, ERROR }
 
     private val d = ctx.resources.displayMetrics.density
-    private val wifi = WifiOffIcon(ctx)
-    private val glyph = TextView(ctx)
+    private val icon = Icon3D(ctx)
     private val title = TextView(ctx)
     private val sub = TextView(ctx)
     private val retry = TextView(ctx)
@@ -291,17 +775,14 @@ class StateView(ctx: Context, private val onRetry: () -> Unit) : LinearLayout(ct
         setPadding((28 * d).toInt(), 0, (28 * d).toInt(), (40 * d).toInt())
         visibility = View.GONE
 
-        addView(wifi, LayoutParams((112 * d).toInt(), (112 * d).toInt()))
-        glyph.textSize = 56f
-        glyph.gravity = Gravity.CENTER
-        addView(glyph, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        addView(icon, LayoutParams((150 * d).toInt(), (150 * d).toInt()))
 
         title.setTextColor(Color.WHITE)
         title.textSize = 19f
         title.typeface = Typeface.DEFAULT_BOLD
         title.gravity = Gravity.CENTER
         val tlp = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
-        tlp.topMargin = (14 * d).toInt()
+        tlp.topMargin = (8 * d).toInt()
         addView(title, tlp)
 
         sub.setTextColor(Pal.MUTED)
@@ -331,9 +812,11 @@ class StateView(ctx: Context, private val onRetry: () -> Unit) : LinearLayout(ct
         kind = k
         title.text = t
         sub.text = s
-        wifi.visibility = if (k == Kind.OFFLINE) View.VISIBLE else View.GONE
-        glyph.visibility = if (k == Kind.OFFLINE) View.GONE else View.VISIBLE
-        glyph.text = if (k == Kind.EMPTY) "\uD83C\uDFAC" else "\u26A0\uFE0F"
+        icon.kind = when (k) {
+            Kind.OFFLINE -> Icon3D.Kind.OFFLINE
+            Kind.EMPTY -> Icon3D.Kind.PLAY
+            Kind.ERROR -> Icon3D.Kind.WARN
+        }
         retry.visibility = if (canRetry) View.VISIBLE else View.GONE
         if (visibility != View.VISIBLE) {
             visibility = View.VISIBLE
