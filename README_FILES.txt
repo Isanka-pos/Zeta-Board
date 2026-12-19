@@ -1,27 +1,15 @@
-Zeta Board - changed and new files only
+Zeta Board - changed and new files only (Movies redesign)
 
 NEW
-  app/src/main/java/com/zeta/board/Stats.kt        anonymous usage stats client (off until stats_url is set in Remote Config)
-  .github/workflows/apply-zip.yml   auto-unpacks a zip uploaded to updates/ and releases the full update
-  updates/README.txt                the folder you upload zips into
+  app/src/main/res/drawable/ic_play.xml, ic_heart.xml, ic_heart_fill.xml, ic_share.xml   icons (replace the symbols and emoji)
 
 CHANGED
-  app/src/main/java/com/zeta/board/RemoteCfg.kt   new_updates_on switch
-  app/src/main/java/com/zeta/board/Updater.kt     holds back updates while new_updates_on = false
-  app/src/main/java/com/zeta/board/Push.kt        ignores the instant update push while held
-  app/src/main/java/com/zeta/board/ThemeStoreActivity.kt, WallpaperStore.kt, KeyboardHost.kt   usage events (theme, wallpaper, tool)
-  REMOTE_CONFIG.md, CHANGELOG.txt
-  .github/workflows/build.yml       ignores updates/ pushes; manual run has "full_only" and "silent" switches
-  .github/scripts/make_patches.py   full_only support
-  wallpapers/wallpapers.json        "Anime" category removed (Shinobi is now under "Art")
+  app/src/main/java/com/zeta/board/MoviesHero.kt      new cinema banner on the home page (trending pictures, slow zoom, Explore button)
+  app/src/main/java/com/zeta/board/MoviesUi.kt        clean poster cards, icon helper, action buttons
+  app/src/main/java/com/zeta/board/MoviesActivity.kt  section title, icon buttons, big play button, no-internet card fix
+  app/src/main/java/com/zeta/board/Movies.kt          faster picture loading while scrolling
+  CHANGELOG.txt
 
-HOW TO UPDATE FROM NOW ON
-  1. First time only: upload the 3 workflow/script files above (normal way).
-  2. After that: GitHub -> updates/ folder -> Add file -> Upload files -> drop the new zip -> Commit.
-  3. Wait ~5 min. A new release (full APK) is built and users get the update.
-  Manual full release: Actions -> Build Zeta Board APK -> Run workflow -> tick "Full update only".
-
-RELEASE WITH THE SWITCH (Firebase console -> Remote Config)
-  1. Add key new_updates_on = false (Boolean) and Publish. Install this build once (normal update).
-  2. From then on push as many times as you like: releases are built but phones are not told.
-  3. When you are ready: set new_updates_on = true and Publish. Phones see the newest version within ~15 min of opening the app/keyboard.
+HOW TO UPDATE
+  GitHub -> updates/ folder -> Add file -> Upload files -> drop this zip -> Commit. Wait ~5 min for the release.
+  (the movie key secret stays as before; no other setting is needed)

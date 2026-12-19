@@ -52,7 +52,7 @@ class MoviesActivity : Activity() {
     private val ui = Handler(Looper.getMainLooper())
     private val pool = Executors.newFixedThreadPool(3)
 
-    private val chipNames = listOf("Trending", "Popular", "Top Rated", "Upcoming", "In Cinemas", "My List \u2665")
+    private val chipNames = listOf("Trending", "Popular", "Top Rated", "Upcoming", "In Cinemas", "My List")
     private val chipViews = ArrayList<TextView>()
 
     private lateinit var grid: GridView
@@ -62,6 +62,7 @@ class MoviesActivity : Activity() {
     private lateinit var banner: NetBanner
     private lateinit var search: EditText
     private lateinit var clearBtn: TextView
+    private lateinit var sectionTv: TextView
     private lateinit var detail: DetailPage
     private lateinit var watcher: NetWatcher
 
@@ -80,6 +81,7 @@ class MoviesActivity : Activity() {
     private var moreFailed = false
     private var searchRun: Runnable? = null
     private var cols = 3
+    private var lastRecover = 0L
 
     // ------------------------------------------------------------ screen
 
@@ -99,6 +101,14 @@ class MoviesActivity : Activity() {
         col.addView(topBar(), LinearLayout.LayoutParams(MATCH, WRAP))
         col.addView(searchBar(), LinearLayout.LayoutParams(MATCH, WRAP).also { it.topMargin = dp(10) })
         col.addView(chipRow(), LinearLayout.LayoutParams(MATCH, WRAP).also { it.topMargin = dp(10) })
+        sectionTv = TextView(this)
+        sectionTv.setTextColor(Color.WHITE)
+        sectionTv.textSize = 15.5f
+        sectionTv.typeface = Typeface.DEFAULT_BOLD
+        sectionTv.maxLines = 1
+        sectionTv.ellipsize = TextUtils.TruncateAt.END
+        sectionTv.setPadding(dp(2), 0, dp(2), 0)
+        col.addView(sectionTv, LinearLayout.LayoutParams(MATCH, WRAP).also { it.topMargin = dp(16) })
 
         banner = NetBanner(this) { retryNow() }
 
@@ -108,7 +118,7 @@ class MoviesActivity : Activity() {
         grid.horizontalSpacing = dp(8)
         grid.verticalSpacing = dp(10)
         grid.stretchMode = GridView.STRETCH_COLUMN_WIDTH
-        grid.setPadding(0, dp(12), 0, dp(24))
+        grid.setPadding(0, dp(10), 0, dp(24))
         grid.clipToPadding = false
         grid.setSelector(android.R.color.transparent)
         grid.isVerticalScrollBarEnabled = false
@@ -137,7 +147,7 @@ class MoviesActivity : Activity() {
         content.addView(grid, FrameLayout.LayoutParams(MATCH, MATCH))
 
         skeleton = Skeleton(this, cols, 3)
-        skeleton.setPadding(0, dp(12), 0, 0)
+        skeleton.setPadding(0, dp(10), 0, 0)
         skeleton.visibility = View.GONE
         content.addView(skeleton, FrameLayout.LayoutParams(MATCH, WRAP))
 
@@ -225,6 +235,16 @@ class MoviesActivity : Activity() {
         names.addView(t)
         names.addView(s)
         row.addView(names, LinearLayout.LayoutParams(0, WRAP, 1f))
+
+        val badge = FrameLayout(this)
+        val bg = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Pal.CYAN, Pal.PURPLE))
+        bg.shape = GradientDrawable.OVAL
+        badge.background = bg
+        val bi = ImageView(this)
+        bi.setImageResource(R.drawable.ic_movie)
+        bi.setColorFilter(Color.WHITE)
+        badge.addView(bi, FrameLayout.LayoutParams(dp(20), dp(20), Gravity.CENTER))
+        row.addView(badge, LinearLayout.LayoutParams(dp(40), dp(40)))
 
         return row
     }
@@ -332,6 +352,12 @@ class MoviesActivity : Activity() {
                 c.background = mvRound(Pal.CARD, dp(20).toFloat(), Pal.STROKE, 1)
                 c.setTextColor(Pal.MUTED)
             }
+            if (i == chipNames.size - 1) {
+                c.setCompoundDrawablesRelative(
+                    mvIcon(this, R.drawable.ic_heart_fill, if (on) Color.WHITE else MV_RED, dp(14)), null, null, null
+                )
+                c.compoundDrawablePadding = dp(6)
+            }
         }
     }
 
@@ -367,7 +393,7 @@ class MoviesActivity : Activity() {
     private fun toggleSaved(m: Movie) {
         val now = MyList.toggle(this, m)
         saved = MyList.ids(this)
-        Toast.makeText(this, if (now) "Added to My List \u2665" else "Removed from My List", Toast.LENGTH_SHORT).show()
+        Toast.makeText(this, if (now) "Added to My List" else "Removed from My List", Toast.LENGTH_SHORT).show()
     }
 
     private fun retryNow() {
@@ -392,6 +418,18 @@ class MoviesActivity : Activity() {
         }
     }
 
+    private fun updateSection() {
+        sectionTv.text = when (mode) {
+            0 -> "Trending this week"
+            1 -> "Popular right now"
+            2 -> "All-time top rated"
+            3 -> "Coming soon"
+            4 -> "Now in cinemas"
+            5 -> if (items.isNotEmpty()) "My List  \u2022  " + items.size else "My List"
+            else -> "Results for \u201C$query\u201D"
+        }
+    }
+
     private fun reload() {
         gen++
         items.clear()
@@ -402,6 +440,7 @@ class MoviesActivity : Activity() {
         showingCached = false
         moreFailed = false
         stateView.hide()
+        updateSection()
         if (mode == 5) {
             showMyList()
             syncBanner()
@@ -428,10 +467,11 @@ class MoviesActivity : Activity() {
         grid.setSelection(0)
         page = 1
         totalPages = 1
+        updateSection()
         if (items.isEmpty()) {
             stateView.show(
                 StateView.Kind.EMPTY, "Your list is empty",
-                "Open a movie and tap \u2665 My List, or press and hold any poster, to keep it here. It works without internet.",
+                "Open a movie and tap My List, or press and hold any poster, to keep it here. It works without internet.",
                 false
             )
         } else {
@@ -539,16 +579,23 @@ class MoviesActivity : Activity() {
                 stateView.show(StateView.Kind.OFFLINE, Net.title(st), Net.hint(st), true)
             }
             syncBanner()
-        } else if (lastOff) {
-            lastOff = false
-            banner.online()
-            if (mode != 5 && (stateView.showing || showingCached)) {
-                reload()
-            } else if (moreFailed) {
-                moreFailed = false
-                loadNext()
+        } else if (st == NetState.ONLINE) {
+            // real internet is back: clear the warning card and load again whatever was waiting for it
+            val stuck = lastOff || banner.isOffline || showingCached || moreFailed ||
+                (stateView.showing && stateView.kind != StateView.Kind.EMPTY && Tmdb.ready)
+            val now = System.currentTimeMillis()
+            if (stuck && now - lastRecover > 3000L) {
+                lastRecover = now
+                lastOff = false
+                banner.online()
+                if (mode != 5 && (stateView.showing || showingCached)) {
+                    reload()
+                } else if (moreFailed) {
+                    moreFailed = false
+                    loadNext()
+                }
+                detail.retryIfFailed()
             }
-            detail.retryIfFailed()
         }
     }
 
@@ -563,7 +610,7 @@ class MoviesActivity : Activity() {
         private var heartBtn: Heart3D? = null
         private var failed = false
         private var curMovie: Movie? = null
-        private var listBtn: TextView? = null
+        private var listBtn: ActionPill? = null
         var open = false
             private set
 
@@ -672,18 +719,27 @@ class MoviesActivity : Activity() {
             return t
         }
 
-        private fun heading(s: String): TextView {
-            val t = text(s, 16f, Color.WHITE, true)
-            t.setPadding(dp(16), dp(22), dp(16), dp(8))
-            return t
+        private fun heading(s: String): View {
+            val ctx = this@MoviesActivity
+            val row = LinearLayout(ctx)
+            row.orientation = LinearLayout.HORIZONTAL
+            row.gravity = Gravity.CENTER_VERTICAL
+            row.setPadding(dp(16), dp(24), dp(16), dp(10))
+            val bar = View(ctx)
+            val bg = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Pal.CYAN, Pal.PURPLE))
+            bg.cornerRadius = dp(2).toFloat()
+            bar.background = bg
+            row.addView(bar, LinearLayout.LayoutParams(dp(4), dp(18)))
+            val t = text(s, 17f, Color.WHITE, true)
+            t.setPadding(dp(10), 0, 0, 0)
+            row.addView(t, LinearLayout.LayoutParams(WRAP, WRAP))
+            return row
         }
-
-        private fun saveText(m: Movie) = if (saved.contains(m.id)) "\u2665" else "\u2661"
 
         private fun toggle(m: Movie) {
             toggleSaved(m)
             heartBtn?.setLiked(saved.contains(m.id), true)
-            listBtn?.text = if (saved.contains(m.id)) "\u2665  In My List" else "\u2661  My List"
+            listBtn?.let { paintList(it, saved.contains(m.id)) }
         }
 
         private fun circle(content: View, backdrop: ImageView?, glass: MutableList<View>, onClick: () -> Unit): FrameLayout {
@@ -695,20 +751,28 @@ class MoviesActivity : Activity() {
             return f
         }
 
-        private fun actionBtn(label: String, filled: Boolean, on: Boolean, onClick: () -> Unit): TextView {
-            val b = text(label, 13.5f, Color.WHITE, true)
-            b.gravity = Gravity.CENTER
-            b.setPadding(dp(8), dp(12), dp(8), dp(12))
-            if (filled) {
-                val g = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Pal.CYAN, Pal.PURPLE))
-                g.cornerRadius = dp(22).toFloat()
-                b.background = g
-            } else {
-                b.background = GlassDrawable(b, null, dp(22).toFloat())
-            }
+        private fun pill(label: String, icon: Int, filled: Boolean, on: Boolean, onClick: () -> Unit): ActionPill {
+            val b = ActionPill(this@MoviesActivity, filled)
+            b.set(label, icon, Color.WHITE)
             b.alpha = if (on) 1f else 0.45f
             if (on) b.setOnClickListener { onClick() }
             return b
+        }
+
+        private fun paintList(b: ActionPill, inList: Boolean) {
+            b.set(
+                if (inList) "In My List" else "My List",
+                if (inList) R.drawable.ic_heart_fill else R.drawable.ic_heart,
+                if (inList) MV_RED else Color.WHITE
+            )
+        }
+
+        private fun openTrailer(key: String) {
+            try {
+                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$key")))
+            } catch (e: Exception) {
+                Toast.makeText(this@MoviesActivity, "Couldn't open the trailer", Toast.LENGTH_SHORT).show()
+            }
         }
 
         private fun render(m: Movie, d: Detail?, err: String?) {
@@ -753,6 +817,25 @@ class MoviesActivity : Activity() {
             val hlp = FrameLayout.LayoutParams(dp(42), dp(42), Gravity.TOP or Gravity.END)
             hlp.setMargins(0, dp(14), dp(14), 0)
             head.addView(heartWrap, hlp)
+            // big play button in the middle of the picture when there is a trailer
+            val tk = d?.trailerKey
+            if (tk != null) {
+                val pb = FrameLayout(ctx)
+                val pg = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Pal.CYAN, Pal.PURPLE))
+                pg.shape = GradientDrawable.OVAL
+                pg.setStroke(dp(2), Color.argb(150, 255, 255, 255))
+                pb.background = pg
+                pb.elevation = dp(8).toFloat()
+                pb.contentDescription = "Play trailer"
+                val pi = ImageView(ctx)
+                pi.setImageResource(R.drawable.ic_play)
+                pi.setColorFilter(Color.WHITE)
+                val pilp = FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER)
+                pilp.leftMargin = dp(3)
+                pb.addView(pi, pilp)
+                pb.setOnClickListener { openTrailer(tk) }
+                head.addView(pb, FrameLayout.LayoutParams(dp(58), dp(58), Gravity.CENTER))
+            }
             body.addView(head, LinearLayout.LayoutParams(MATCH, dp(220)))
 
             // poster + title + facts
@@ -784,14 +867,27 @@ class MoviesActivity : Activity() {
                 facts.addView(meta)
             }
             if (m.rating > 0.0) {
-                val r = text("\u2605 " + String.format(java.util.Locale.US, "%.1f", m.rating) + " / 10", 14f, MV_GOLD, true)
-                r.setPadding(0, dp(6), 0, 0)
-                facts.addView(r)
+                val rr = LinearLayout(ctx)
+                rr.orientation = LinearLayout.HORIZONTAL
+                rr.gravity = Gravity.CENTER_VERTICAL
+                rr.addView(RatingRing(ctx, m.rating), LinearLayout.LayoutParams(dp(46), dp(46)))
+                val rt = text("Audience\nscore", 11.5f, Pal.MUTED)
+                rt.setPadding(dp(8), 0, 0, 0)
+                rr.addView(rt, LinearLayout.LayoutParams(WRAP, WRAP))
+                facts.addView(rr, LinearLayout.LayoutParams(WRAP, WRAP).also { it.topMargin = dp(10) })
             }
             if (d != null && d.genres.isNotEmpty()) {
-                val g = text(d.genres.joinToString("  \u00B7  "), 12.5f, Pal.CYAN)
-                g.setPadding(0, dp(6), 0, 0)
-                facts.addView(g)
+                val gs = HorizontalScrollView(ctx)
+                gs.isHorizontalScrollBarEnabled = false
+                val pr = LinearLayout(ctx)
+                for (gn in d.genres) {
+                    val pill = text(gn, 11.5f, Pal.CYAN, true)
+                    pill.setPadding(dp(10), dp(4), dp(10), dp(4))
+                    pill.background = mvRound(Color.argb(36, 34, 211, 238), dp(12).toFloat(), Color.argb(90, 34, 211, 238), 1)
+                    pr.addView(pill, LinearLayout.LayoutParams(WRAP, WRAP).also { it.rightMargin = dp(6) })
+                }
+                gs.addView(pr)
+                facts.addView(gs, LinearLayout.LayoutParams(MATCH, WRAP).also { it.topMargin = dp(10) })
             }
             info.addView(facts, LinearLayout.LayoutParams(0, WRAP, 1f))
             body.addView(info, LinearLayout.LayoutParams(MATCH, WRAP))
@@ -801,19 +897,16 @@ class MoviesActivity : Activity() {
             acts.orientation = LinearLayout.HORIZONTAL
             acts.setPadding(dp(16), dp(16), dp(16), 0)
             val key = d?.trailerKey
-            val trailerLabel = if (d == null && err == null) "\u25B6  Trailer\u2026" else if (key != null) "\u25B6  Trailer" else "No trailer"
-            val trailer = actionBtn(trailerLabel, true, key != null) {
-                try {
-                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$key")))
-                } catch (e: Exception) {
-                    Toast.makeText(ctx, "Couldn't open the trailer", Toast.LENGTH_SHORT).show()
-                }
+            val trailerLabel = if (d == null && err == null) "Trailer\u2026" else if (key != null) "Trailer" else "No trailer"
+            val trailer = pill(trailerLabel, R.drawable.ic_play, true, key != null) {
+                if (key != null) openTrailer(key)
             }
             acts.addView(trailer, LinearLayout.LayoutParams(0, WRAP, 1.15f))
-            val lb = actionBtn(if (saved.contains(m.id)) "\u2665  In My List" else "\u2661  My List", false, true) { toggle(m) }
+            val lb = pill("", R.drawable.ic_heart, false, true) { toggle(m) }
+            paintList(lb, saved.contains(m.id))
             listBtn = lb
             acts.addView(lb, LinearLayout.LayoutParams(0, WRAP, 1f).also { it.leftMargin = dp(8) })
-            val share = actionBtn("Share", false, true) {
+            val share = pill("Share", R.drawable.ic_share, false, true) {
                 val send = Intent(Intent.ACTION_SEND)
                 send.type = "text/plain"
                 val yr = if (m.year.isNotEmpty()) " (" + m.year + ")" else ""
@@ -823,7 +916,7 @@ class MoviesActivity : Activity() {
                 } catch (e: Exception) {
                 }
             }
-            acts.addView(share, LinearLayout.LayoutParams(0, WRAP, 0.8f).also { it.leftMargin = dp(8) })
+            acts.addView(share, LinearLayout.LayoutParams(0, WRAP, 0.85f).also { it.leftMargin = dp(8) })
             body.addView(acts, LinearLayout.LayoutParams(MATCH, WRAP))
 
             // problem loading the details
@@ -871,6 +964,22 @@ class MoviesActivity : Activity() {
                 st.setLineSpacing(0f, 1.2f)
                 st.setPadding(dp(16), 0, dp(16), 0)
                 body.addView(st)
+                if (story.length > 240) {
+                    st.maxLines = 5
+                    st.ellipsize = TextUtils.TruncateAt.END
+                    val more = text("Read more", 13f, Pal.CYAN, true)
+                    more.setPadding(dp(16), dp(8), dp(16), dp(2))
+                    more.setOnClickListener {
+                        if (st.maxLines == 5) {
+                            st.maxLines = Int.MAX_VALUE
+                            more.text = "Show less"
+                        } else {
+                            st.maxLines = 5
+                            more.text = "Read more"
+                        }
+                    }
+                    body.addView(more)
+                }
             } else {
                 val st = text("No story has been added for this movie yet.", 13.5f, Pal.MUTED)
                 st.setPadding(dp(16), 0, dp(16), 0)
@@ -882,11 +991,9 @@ class MoviesActivity : Activity() {
                 for (w in intArrayOf(70, 90, 55)) {
                     val bar = View(ctx)
                     bar.background = mvRound(Pal.TILE, dp(6).toFloat())
-                    val lp = LinearLayout.LayoutParams(0, dp(12))
+                    val lp = LinearLayout.LayoutParams(dp(w * 3), dp(12))
                     lp.setMargins(dp(16), dp(16), 0, 0)
-                    val holder = LinearLayout(ctx)
-                    holder.addView(bar, LinearLayout.LayoutParams(dp(w * 3), dp(12)))
-                    body.addView(holder, lp.also { it.width = MATCH })
+                    body.addView(bar, lp)
                     pulse(bar)
                 }
             }
@@ -897,13 +1004,8 @@ class MoviesActivity : Activity() {
                 renderSimilar(d)
             }
 
-            val foot = text(
-                "This product uses the TMDB API but is not endorsed or certified by TMDB. " +
-                    "Where-to-watch information is provided by JustWatch.",
-                10.5f, Pal.MUTED
-            )
-            foot.setPadding(dp(16), dp(26), dp(16), dp(30))
-            body.addView(foot)
+            val foot = View(ctx)
+            body.addView(foot, LinearLayout.LayoutParams(MATCH, dp(36)))
             scroll.scrollTo(0, 0)
         }
 
@@ -988,7 +1090,13 @@ class MoviesActivity : Activity() {
                 photo.clipToOutline = true
                 photo.outlineProvider = ViewOutlineProvider.BACKGROUND
                 MovieImages.load(ctx, Tmdb.img("w185", c.photo), photo)
-                cell.addView(photo, LinearLayout.LayoutParams(dp(68), dp(68)))
+                val ring = FrameLayout(ctx)
+                val rg = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Pal.CYAN, Pal.PURPLE))
+                rg.shape = GradientDrawable.OVAL
+                ring.background = rg
+                ring.setPadding(dp(2), dp(2), dp(2), dp(2))
+                ring.addView(photo, FrameLayout.LayoutParams(MATCH, MATCH))
+                cell.addView(ring, LinearLayout.LayoutParams(dp(72), dp(72)))
                 val nm = text(c.name, 11.5f, Color.WHITE, true)
                 nm.maxLines = 2
                 nm.gravity = Gravity.CENTER

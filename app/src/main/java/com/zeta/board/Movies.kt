@@ -383,23 +383,51 @@ object MovieImages {
         }
         iv.setImageDrawable(null)
         val app = c.applicationContext
-        pool.execute {
-            val bmp = fetch(app, url)
-            if (bmp != null) {
-                mem.put(url, bmp)
-                ui.post {
-                    if (iv.tag == url) {
-                        iv.setImageBitmap(bmp)
-                        if (fade) {
-                            iv.alpha = 0f
-                            iv.animate().alpha(1f).setDuration(220).start()
-                        } else {
-                            iv.alpha = 1f
+        try {
+            pool.execute {
+                // the view was reused for another picture while this one waited: skip the download
+                if (iv.tag != url) return@execute
+                val bmp = fetch(app, url)
+                if (bmp != null) {
+                    mem.put(url, bmp)
+                    ui.post {
+                        if (iv.tag == url) {
+                            iv.setImageBitmap(bmp)
+                            if (fade) {
+                                iv.alpha = 0f
+                                iv.animate().alpha(1f).setDuration(220).start()
+                            } else {
+                                iv.alpha = 1f
+                            }
+                            onDone?.invoke()
                         }
-                        onDone?.invoke()
                     }
                 }
             }
+        } catch (e: Exception) {
+        }
+    }
+
+    /** Gives the picture to [onBitmap] on the main thread (null when it could not be loaded). Never throws. */
+    fun get(c: Context, url: String?, onBitmap: (Bitmap?) -> Unit) {
+        if (url == null) {
+            onBitmap(null)
+            return
+        }
+        val hit = mem.get(url)
+        if (hit != null) {
+            onBitmap(hit)
+            return
+        }
+        val app = c.applicationContext
+        try {
+            pool.execute {
+                val bmp = fetch(app, url)
+                if (bmp != null) mem.put(url, bmp)
+                ui.post { onBitmap(bmp) }
+            }
+        } catch (e: Exception) {
+            onBitmap(null)
         }
     }
 

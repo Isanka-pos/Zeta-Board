@@ -1,3 +1,9 @@
+- IMPROVED: Movie page looks more professional: a round score badge that fills up to the rating, genre tags, gradient ring around cast photos, section headings with an accent bar, and a Read more button for long stories
+- CHANGED: Removed the notice text at the bottom of the movie page
+- NEW: The Movies card on the home page is now a wide cinema banner. Real pictures of this week's trending films slowly zoom and melt into each other behind the text, with an Explore button and the name and rating of the film on show in the corner. Without internet it keeps a clean animated look instead of pictures
+- IMPROVED: Movies page: clean modern poster cards (title, year, rating badge), a big play button in the middle of the movie picture, a section title above the list, and proper icons instead of symbols and emoji
+- FIXED: Movies: the "no internet" card could stay on screen after internet came back on some networks. It now clears and the list refreshes by itself
+- FIXED: Movies: fast scrolling no longer downloads pictures for posters that already scrolled away, so the list stays smooth
 - NEW: Movies card with 3D posters at the top of the home page (tap Visit), and 3D poster cards and a 3D heart in Movies
 - CHANGED: The no-internet warning in Movies has a new 3D icon design and stays on screen until internet is back
 - NEW: Movies page (first in the menu): browse Trending, Popular, Top Rated and Upcoming, search, see story, cast, trailer and where to watch, and keep a My List that works offline

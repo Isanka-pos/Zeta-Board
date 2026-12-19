@@ -46,6 +46,14 @@ fun mvRound(color: Int, radiusPx: Float, stroke: Int = 0, strokePx: Int = 0): Gr
     return g
 }
 
+/** A vector icon in one colour, ready to use as a compound drawable of a TextView. */
+fun mvIcon(ctx: Context, res: Int, color: Int, sizePx: Int): Drawable? {
+    val dr = ctx.getDrawable(res)?.mutate() ?: return null
+    dr.setTint(color)
+    dr.setBounds(0, 0, sizePx, sizePx)
+    return dr
+}
+
 private fun mvAlpha(color: Int, f: Float): Int =
     Color.argb((Color.alpha(color) * f).toInt().coerceIn(0, 255), Color.red(color), Color.green(color), Color.blue(color))
 
@@ -395,27 +403,24 @@ class Heart3D(ctx: Context) : View(ctx) {
     }
 }
 
-/** The soft shadow and the thick right and bottom edge of a 3D card. */
+/** A soft shadow under a card. The card face sits above it and leaves [depth] free at the bottom. */
 fun mvDrawCardEdge(c: Canvas, p: Paint, rf: RectF, width: Int, height: Int, depth: Float, rad: Float, d: Float) {
-    val fw = width - depth * 0.55f
     val fh = height - depth
-    if (fw <= 0f || fh <= 0f) return
+    if (width <= 0 || fh <= 0f) return
     p.style = Paint.Style.FILL
     p.shader = null
-    for (i in 3 downTo 0) {
-        p.color = Color.argb(24, 0, 0, 0)
-        rf.set(depth * 0.1f - i * d, depth * 0.8f - i * d, fw + depth * 0.55f + i * d, fh + depth + i * d * 1.5f)
-        c.drawRoundRect(rf, rad + i * d, rad + i * d, p)
+    for (i in 3 downTo 1) {
+        p.color = Color.argb(26, 0, 0, 0)
+        val grow = (3 - i) * d * 0.6f
+        rf.set(d * i * 0.5f + grow, fh * 0.5f + depth * 0.3f + grow, width - d * i * 0.5f - grow, height.toFloat() - grow * 0.2f)
+        c.drawRoundRect(rf, rad, rad, p)
     }
-    p.color = Color.parseColor("#2A1E5E")
-    rf.set(depth * 0.55f, depth, fw + depth * 0.55f, fh + depth)
-    c.drawRoundRect(rf, rad, rad, p)
 }
 
-/** A whole poster picture (nothing cut off) as a 3D card. Used on the movie page. */
+/** The poster picture on the movie page: a clean rounded card with a soft shadow. */
 class PosterPic(ctx: Context) : FrameLayout(ctx) {
     private val d = ctx.resources.displayMetrics.density
-    private val depth = 5f * d
+    private val depth = 6f * d
     private val rad = 14f * d
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rf = RectF()
@@ -430,7 +435,7 @@ class PosterPic(ctx: Context) : FrameLayout(ctx) {
         face.clipToOutline = true
         face.outlineProvider = ViewOutlineProvider.BACKGROUND
         val flp = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        flp.setMargins(0, 0, (depth * 0.55f).toInt(), depth.toInt())
+        flp.setMargins(0, 0, 0, depth.toInt())
         addView(face, flp)
         image.scaleType = ImageView.ScaleType.CENTER_CROP
         face.addView(image, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
@@ -446,10 +451,9 @@ class PosterPic(ctx: Context) : FrameLayout(ctx) {
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val w = MeasureSpec.getSize(widthSpec)
-        val faceW = w - depth * 0.55f
         super.onMeasure(
             MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec((faceW * 1.5f + depth).toInt(), MeasureSpec.EXACTLY)
+            MeasureSpec.makeMeasureSpec((w * 1.5f + depth).toInt(), MeasureSpec.EXACTLY)
         )
     }
 
@@ -549,7 +553,7 @@ class GlassDrawable(private val host: View, private val src: ImageView?, private
     override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }
 
-/** A poster in the movie grid: a thick 3D card with a shine, the picture, title, rating and a heart. */
+/** A poster in the movie grid: a clean rounded card with the picture, title, year, a rating badge and a heart. */
 class PosterCell(ctx: Context) : FrameLayout(ctx) {
     private val d = ctx.resources.displayMetrics.density
     private val depth = 5f * d
@@ -557,9 +561,10 @@ class PosterCell(ctx: Context) : FrameLayout(ctx) {
     private val face = FrameLayout(ctx)
     private val img = ImageView(ctx)
     private val title = TextView(ctx)
+    private val sub = TextView(ctx)
     private val rating = TextView(ctx)
     private val heart = Heart3D(ctx)
-    private val letter = TextView(ctx)
+    private val holder = ImageView(ctx)
     private val p = Paint(Paint.ANTI_ALIAS_FLAG)
     private val rf = RectF()
 
@@ -567,52 +572,50 @@ class PosterCell(ctx: Context) : FrameLayout(ctx) {
         setWillNotDraw(false)
         clipChildren = false
         clipToPadding = false
-        cameraDistance = 12000f * d
 
         face.background = mvRound(Pal.TILE, rad, Pal.STROKE, d.toInt().coerceAtLeast(1))
         face.clipToOutline = true
         face.outlineProvider = ViewOutlineProvider.BACKGROUND
         val flp = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
-        flp.setMargins(0, 0, (depth * 0.55f).toInt(), depth.toInt())
+        flp.setMargins(0, 0, 0, depth.toInt())
         addView(face, flp)
 
-        letter.gravity = Gravity.CENTER
-        letter.textSize = 28f
-        letter.text = "\uD83C\uDFAC"
-        face.addView(letter, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+        // shown only while a movie has no poster
+        holder.setImageResource(R.drawable.ic_movie)
+        holder.setColorFilter(Color.argb(110, 165, 155, 201))
+        holder.scaleType = ImageView.ScaleType.FIT_CENTER
+        face.addView(holder, LayoutParams((38 * d).toInt(), (38 * d).toInt(), Gravity.CENTER))
 
         img.scaleType = ImageView.ScaleType.CENTER_CROP
         face.addView(img, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
 
-        val shine = View(ctx)
-        val sg = GradientDrawable(
-            GradientDrawable.Orientation.TL_BR,
-            intArrayOf(Color.argb(85, 255, 255, 255), Color.argb(0, 255, 255, 255), Color.argb(0, 255, 255, 255))
-        )
-        sg.cornerRadius = rad
-        shine.background = sg
-        face.addView(shine, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-
         val scrim = View(ctx)
         scrim.background = GradientDrawable(
             GradientDrawable.Orientation.TOP_BOTTOM,
-            intArrayOf(Color.TRANSPARENT, Color.argb(235, 8, 5, 20))
+            intArrayOf(Color.TRANSPARENT, Color.argb(120, 8, 5, 20), Color.argb(240, 8, 5, 20))
         )
-        face.addView(scrim, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (84 * d).toInt(), Gravity.BOTTOM))
+        face.addView(scrim, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, (90 * d).toInt(), Gravity.BOTTOM))
 
+        val texts = LinearLayout(ctx)
+        texts.orientation = LinearLayout.VERTICAL
+        texts.setPadding((9 * d).toInt(), 0, (9 * d).toInt(), (8 * d).toInt())
         title.setTextColor(Color.WHITE)
         title.textSize = 12.5f
         title.typeface = Typeface.DEFAULT_BOLD
         title.maxLines = 2
         title.ellipsize = android.text.TextUtils.TruncateAt.END
-        title.setPadding((8 * d).toInt(), 0, (8 * d).toInt(), (8 * d).toInt())
-        face.addView(title, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
+        texts.addView(title, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        sub.setTextColor(Color.parseColor("#B8B0D8"))
+        sub.textSize = 10.5f
+        sub.maxLines = 1
+        texts.addView(sub, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = (1 * d).toInt() })
+        face.addView(texts, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM))
 
         rating.setTextColor(MV_GOLD)
-        rating.textSize = 11f
+        rating.textSize = 10.5f
         rating.typeface = Typeface.DEFAULT_BOLD
         rating.setPadding((7 * d).toInt(), (3 * d).toInt(), (7 * d).toInt(), (3 * d).toInt())
-        rating.background = mvRound(Color.argb(190, 0, 0, 0), 10f * d)
+        rating.background = mvRound(Color.argb(185, 8, 5, 20), 10f * d)
         val rlp = LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP or Gravity.END)
         rlp.setMargins(0, (6 * d).toInt(), (6 * d).toInt(), 0)
         face.addView(rating, rlp)
@@ -625,10 +628,9 @@ class PosterCell(ctx: Context) : FrameLayout(ctx) {
 
     override fun onMeasure(widthSpec: Int, heightSpec: Int) {
         val w = MeasureSpec.getSize(widthSpec)
-        val faceW = w - depth * 0.55f
         super.onMeasure(
             MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
-            MeasureSpec.makeMeasureSpec((faceW * 1.5f + depth).toInt(), MeasureSpec.EXACTLY)
+            MeasureSpec.makeMeasureSpec((w * 1.5f + depth).toInt(), MeasureSpec.EXACTLY)
         )
     }
 
@@ -640,9 +642,9 @@ class PosterCell(ctx: Context) : FrameLayout(ctx) {
         super.setPressed(pressed)
         animate().cancel()
         if (pressed) {
-            animate().scaleX(0.94f).scaleY(0.94f).rotationX(7f).setDuration(110).start()
+            animate().scaleX(0.95f).scaleY(0.95f).setDuration(110).start()
         } else {
-            animate().scaleX(1f).scaleY(1f).rotationX(0f).setDuration(280)
+            animate().scaleX(1f).scaleY(1f).setDuration(260)
                 .setInterpolator(OvershootInterpolator(2.2f)).start()
         }
     }
@@ -651,13 +653,14 @@ class PosterCell(ctx: Context) : FrameLayout(ctx) {
         animate().cancel()
         scaleX = 1f
         scaleY = 1f
-        rotationX = 0f
-        title.text = if (m.year.isNotEmpty()) m.title + " (" + m.year + ")" else m.title
+        title.text = m.title
+        sub.text = m.year
+        sub.visibility = if (m.year.isEmpty()) View.GONE else View.VISIBLE
         rating.visibility = if (m.rating > 0.0) View.VISIBLE else View.GONE
         rating.text = "\u2605 " + String.format(java.util.Locale.US, "%.1f", m.rating)
         heart.visibility = if (saved) View.VISIBLE else View.GONE
         val url = Tmdb.img("w342", m.poster)
-        letter.visibility = if (url == null) View.VISIBLE else View.GONE
+        holder.visibility = if (url == null) View.VISIBLE else View.GONE
         MovieImages.load(context, url, img)
     }
 }
@@ -876,5 +879,100 @@ class Skeleton(ctx: Context, cols: Int, rows: Int) : LinearLayout(ctx) {
         anim = null
         alpha = 1f
         super.onDetachedFromWindow()
+    }
+}
+
+/** A pill button with an icon and a label centred together. Filled = gradient, otherwise frosted glass. */
+class ActionPill(ctx: Context, filled: Boolean) : LinearLayout(ctx) {
+    private val d = ctx.resources.displayMetrics.density
+    private val icon = ImageView(ctx)
+    private val label = TextView(ctx)
+
+    init {
+        orientation = HORIZONTAL
+        gravity = Gravity.CENTER
+        setPadding((8 * d).toInt(), (12 * d).toInt(), (8 * d).toInt(), (12 * d).toInt())
+        if (filled) {
+            val g = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Pal.CYAN, Pal.PURPLE))
+            g.cornerRadius = 22f * d
+            background = g
+        } else {
+            background = GlassDrawable(this, null, 22f * d)
+        }
+        addView(icon, LayoutParams((16 * d).toInt(), (16 * d).toInt()))
+        label.setTextColor(Color.WHITE)
+        label.textSize = 13.5f
+        label.typeface = Typeface.DEFAULT_BOLD
+        label.maxLines = 1
+        label.setPadding((7 * d).toInt(), 0, 0, 0)
+        addView(label, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+    fun set(text: String, res: Int, tint: Int) {
+        label.text = text
+        icon.setImageResource(res)
+        icon.setColorFilter(tint)
+    }
+}
+
+/** A round score badge: a ring that fills up to the rating (green high, gold middle, red low) with the number inside. */
+class RatingRing(ctx: Context, private val score: Double) : View(ctx) {
+    private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rf = RectF()
+    private var prog = 0f
+    private var anim: ValueAnimator? = null
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        anim?.cancel()
+        val a = ValueAnimator.ofFloat(0f, 1f)
+        a.duration = 800
+        a.interpolator = android.view.animation.DecelerateInterpolator()
+        a.addUpdateListener {
+            prog = it.animatedValue as Float
+            invalidate()
+        }
+        a.start()
+        anim = a
+    }
+
+    override fun onDetachedFromWindow() {
+        anim?.cancel()
+        anim = null
+        prog = 1f
+        super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val s = min(w, h)
+        if (s <= 0f) return
+        val stroke = s * 0.11f
+        val cx = w / 2f
+        val cy = h / 2f
+        val r = (s - stroke) / 2f
+        p.style = Paint.Style.FILL
+        p.color = Color.argb(130, 8, 5, 20)
+        c.drawCircle(cx, cy, r + stroke / 2f, p)
+        p.style = Paint.Style.STROKE
+        p.strokeWidth = stroke
+        p.strokeCap = Paint.Cap.ROUND
+        p.color = Color.argb(45, 255, 255, 255)
+        rf.set(cx - r, cy - r, cx + r, cy + r)
+        c.drawArc(rf, 0f, 360f, false, p)
+        p.color = when {
+            score >= 7.0 -> Color.parseColor("#4ADE80")
+            score >= 5.5 -> MV_GOLD
+            else -> MV_RED
+        }
+        c.drawArc(rf, -90f, 360f * (score / 10.0).toFloat().coerceIn(0f, 1f) * prog, false, p)
+        p.style = Paint.Style.FILL
+        p.color = Color.WHITE
+        p.typeface = Typeface.DEFAULT_BOLD
+        p.textAlign = Paint.Align.CENTER
+        p.textSize = s * 0.33f
+        c.drawText(String.format(java.util.Locale.US, "%.1f", score), cx, cy - (p.ascent() + p.descent()) / 2f, p)
+        p.textAlign = Paint.Align.LEFT
     }
 }
