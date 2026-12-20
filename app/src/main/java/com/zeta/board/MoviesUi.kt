@@ -9,6 +9,8 @@ import android.graphics.Color
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Matrix
+import android.graphics.Outline
+import android.graphics.Rect
 import android.graphics.Path
 import android.graphics.PixelFormat
 import android.graphics.RectF
@@ -17,6 +19,7 @@ import android.graphics.Typeface
 import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
@@ -437,6 +440,11 @@ class PosterPic(ctx: Context) : FrameLayout(ctx) {
         val flp = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT)
         flp.setMargins(0, 0, 0, depth.toInt())
         addView(face, flp)
+        // film icon shows behind the poster while it loads or when a movie has no poster
+        val ph = ImageView(ctx)
+        ph.setImageResource(R.drawable.ic_movie)
+        ph.setColorFilter(Color.argb(110, 165, 155, 201))
+        face.addView(ph, LayoutParams((40 * d).toInt(), (40 * d).toInt(), Gravity.CENTER))
         image.scaleType = ImageView.ScaleType.CENTER_CROP
         face.addView(image, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
         val shine = View(ctx)
@@ -649,10 +657,28 @@ class PosterCell(ctx: Context) : FrameLayout(ctx) {
         }
     }
 
+    private var boundId = -1
+
+    /** Slides the poster up and fades it in (used the first time a poster appears in the list). */
+    fun enter(delayMs: Long) {
+        face.animate().cancel()
+        face.alpha = 0f
+        face.translationY = 18f * d
+        face.animate().alpha(1f).translationY(0f).setStartDelay(delayMs).setDuration(320)
+            .setInterpolator(android.view.animation.DecelerateInterpolator()).start()
+    }
+
     fun bind(m: Movie, saved: Boolean) {
         animate().cancel()
         scaleX = 1f
         scaleY = 1f
+        if (boundId != m.id) {
+            // a reused view gets a clean start; the same movie again keeps a running entrance
+            boundId = m.id
+            face.animate().cancel()
+            face.alpha = 1f
+            face.translationY = 0f
+        }
         title.text = m.title
         sub.text = m.year
         sub.visibility = if (m.year.isEmpty()) View.GONE else View.VISIBLE
@@ -836,40 +862,53 @@ class StateView(ctx: Context, private val onRetry: () -> Unit) : LinearLayout(ct
     }
 }
 
-/** Grey placeholder posters that softly pulse while the first page loads. */
-class Skeleton(ctx: Context, cols: Int, rows: Int) : LinearLayout(ctx) {
+/** A placeholder block with a soft light that sweeps across it while something loads. */
+class ShimmerView(ctx: Context, private val cornerPx: Float, private val ratio: Float = 0f) : View(ctx) {
+    private val base = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val sheen = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rf = RectF()
+    private val mat = Matrix()
+    private var shader: LinearGradient? = null
+    private var band = 0f
+    private var phase = 0f
     private var anim: ValueAnimator? = null
 
     init {
-        orientation = VERTICAL
-        val d = ctx.resources.displayMetrics.density
-        for (r in 0 until rows) {
-            val row = LinearLayout(ctx)
-            row.orientation = HORIZONTAL
-            for (c in 0 until cols) {
-                val cell = object : View(ctx) {
-                    override fun onMeasure(w: Int, h: Int) {
-                        val ww = MeasureSpec.getSize(w)
-                        setMeasuredDimension(ww, (ww * 1.5f).toInt())
-                    }
-                }
-                cell.background = mvRound(Pal.TILE, 14f * d)
-                val lp = LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
-                lp.setMargins((4 * d).toInt(), (5 * d).toInt(), (4 * d).toInt(), (5 * d).toInt())
-                row.addView(cell, lp)
-            }
-            addView(row, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        base.color = Pal.TILE
+    }
+
+    override fun onMeasure(w: Int, h: Int) {
+        if (ratio > 0f) {
+            val ww = MeasureSpec.getSize(w)
+            setMeasuredDimension(ww, (ww * ratio).toInt())
+        } else {
+            super.onMeasure(w, h)
         }
+    }
+
+    override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+        super.onSizeChanged(w, h, ow, oh)
+        band = w * 0.6f
+        if (band <= 0f) return
+        shader = LinearGradient(
+            0f, 0f, band, 0f,
+            intArrayOf(Color.argb(0, 255, 255, 255), Color.argb(38, 255, 255, 255), Color.argb(0, 255, 255, 255)),
+            null, Shader.TileMode.CLAMP
+        )
+        sheen.shader = shader
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (anim != null) return
-        val a = ValueAnimator.ofFloat(0.45f, 1f)
-        a.duration = 800
-        a.repeatMode = ValueAnimator.REVERSE
+        val a = ValueAnimator.ofFloat(0f, 1f)
+        a.duration = 1300
         a.repeatCount = ValueAnimator.INFINITE
-        a.addUpdateListener { alpha = it.animatedValue as Float }
+        a.interpolator = LinearInterpolator()
+        a.addUpdateListener {
+            phase = it.animatedValue as Float
+            invalidate()
+        }
         a.start()
         anim = a
     }
@@ -877,8 +916,40 @@ class Skeleton(ctx: Context, cols: Int, rows: Int) : LinearLayout(ctx) {
     override fun onDetachedFromWindow() {
         anim?.cancel()
         anim = null
-        alpha = 1f
         super.onDetachedFromWindow()
+    }
+
+    override fun onDraw(c: Canvas) {
+        val w = width.toFloat()
+        val h = height.toFloat()
+        if (w <= 0f || h <= 0f) return
+        rf.set(0f, 0f, w, h)
+        c.drawRoundRect(rf, cornerPx, cornerPx, base)
+        val sh = shader ?: return
+        mat.reset()
+        mat.setTranslate(-band + (w + band) * phase, 0f)
+        sh.setLocalMatrix(mat)
+        sheen.shader = sh
+        c.drawRoundRect(rf, cornerPx, cornerPx, sheen)
+    }
+}
+
+/** Placeholder posters with a shimmer while the first page loads. */
+class Skeleton(ctx: Context, cols: Int, rows: Int) : LinearLayout(ctx) {
+    init {
+        orientation = VERTICAL
+        val d = ctx.resources.displayMetrics.density
+        for (r in 0 until rows) {
+            val row = LinearLayout(ctx)
+            row.orientation = HORIZONTAL
+            for (c in 0 until cols) {
+                val cell = ShimmerView(ctx, 14f * d, 1.5f)
+                val lp = LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
+                lp.setMargins((4 * d).toInt(), (5 * d).toInt(), (4 * d).toInt(), (5 * d).toInt())
+                row.addView(cell, lp)
+            }
+            addView(row, LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+        }
     }
 }
 
@@ -892,20 +963,37 @@ class ActionPill(ctx: Context, filled: Boolean) : LinearLayout(ctx) {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER
         setPadding((8 * d).toInt(), (12 * d).toInt(), (8 * d).toInt(), (12 * d).toInt())
+        minimumHeight = (48 * d).toInt()
         if (filled) {
-            val g = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Pal.CYAN, Pal.PURPLE))
-            g.cornerRadius = 22f * d
-            background = g
+            background = GlossDrawable(16f * d, d, intArrayOf(Pal.CYAN, Pal.PURPLE))
+            // a soft coloured glow under the main button
+            outlineProvider = ViewOutlineProvider.BACKGROUND
+            elevation = 7f * d
+            if (Build.VERSION.SDK_INT >= 28) {
+                outlineSpotShadowColor = Pal.PURPLE
+                outlineAmbientShadowColor = Pal.CYAN
+            }
         } else {
-            background = GlassDrawable(this, null, 22f * d)
+            background = GlossDrawable(16f * d, d)
         }
         addView(icon, LayoutParams((16 * d).toInt(), (16 * d).toInt()))
         label.setTextColor(Color.WHITE)
-        label.textSize = 13.5f
+        label.textSize = 14f
         label.typeface = Typeface.DEFAULT_BOLD
         label.maxLines = 1
+        label.letterSpacing = 0.02f
         label.setPadding((7 * d).toInt(), 0, 0, 0)
         addView(label, LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+    }
+
+    override fun setPressed(pressed: Boolean) {
+        super.setPressed(pressed)
+        animate().cancel()
+        if (pressed) {
+            animate().scaleX(0.95f).scaleY(0.95f).setDuration(90).start()
+        } else {
+            animate().scaleX(1f).scaleY(1f).setDuration(240).setInterpolator(OvershootInterpolator(2.4f)).start()
+        }
     }
 
     fun set(text: String, res: Int, tint: Int) {
@@ -975,4 +1063,171 @@ class RatingRing(ctx: Context, private val score: Double) : View(ctx) {
         c.drawText(String.format(java.util.Locale.US, "%.1f", score), cx, cy - (p.ascent() + p.descent()) / 2f, p)
         p.textAlign = Paint.Align.LEFT
     }
+}
+
+/**
+ * A dark glossy tile like an iPhone settings icon: deep black gradient, a bright rim that fades away from the
+ * top left, a soft shine on the upper half, a light that sweeps over it now and then, and a glow while pressed.
+ * Give [colors] for a coloured button that keeps the same rim and shine.
+ */
+class GlossDrawable(private val corner: Float, private val d: Float, private val colors: IntArray? = null) : Drawable() {
+    private val basePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rimPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val innerPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val shinePaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val sweepPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val pressPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val rf = RectF()
+    private val path = Path()
+    private val mat = Matrix()
+    private var sweepShader: LinearGradient? = null
+    private var sweepW = 0f
+    private var sweep = -1f
+    private var press = 0f
+    private var pressed = false
+    private var r = 0f
+    private var anim: ValueAnimator? = null
+    private var pressAnim: ValueAnimator? = null
+
+    init {
+        rimPaint.style = Paint.Style.STROKE
+        innerPaint.style = Paint.Style.STROKE
+    }
+
+    override fun onBoundsChange(b: Rect) {
+        super.onBoundsChange(b)
+        val w = b.width().toFloat()
+        val h = b.height().toFloat()
+        if (w <= 0f || h <= 0f) return
+        r = min(corner, min(w, h) / 2f)
+        val x0 = b.left.toFloat()
+        val y0 = b.top.toFloat()
+        val x1 = b.right.toFloat()
+        val y1 = b.bottom.toFloat()
+        basePaint.shader = if (colors != null) {
+            LinearGradient(x0, y0, x1, y1, colors, null, Shader.TileMode.CLAMP)
+        } else {
+            LinearGradient(
+                x0, y0, x1, y1,
+                intArrayOf(Color.rgb(54, 54, 58), Color.rgb(21, 21, 23), Color.rgb(4, 4, 5)),
+                floatArrayOf(0f, 0.5f, 1f), Shader.TileMode.CLAMP
+            )
+        }
+        rimPaint.strokeWidth = d * 1.4f
+        rimPaint.shader = LinearGradient(
+            x0, y0, x1, y1,
+            intArrayOf(Color.argb(240, 255, 255, 255), Color.argb(80, 255, 255, 255), Color.argb(26, 255, 255, 255)),
+            floatArrayOf(0f, 0.55f, 1f), Shader.TileMode.CLAMP
+        )
+        innerPaint.strokeWidth = d
+        innerPaint.shader = LinearGradient(
+            x0, y0, x1, y1,
+            intArrayOf(Color.argb(70, 255, 255, 255), Color.argb(0, 255, 255, 255)), null, Shader.TileMode.CLAMP
+        )
+        shinePaint.shader = LinearGradient(
+            0f, y0, 0f, y0 + h * 0.55f, Color.argb(54, 255, 255, 255), Color.argb(0, 255, 255, 255), Shader.TileMode.CLAMP
+        )
+        sweepW = w * 0.7f
+        sweepShader = LinearGradient(
+            0f, 0f, sweepW, 0f,
+            intArrayOf(Color.argb(0, 255, 255, 255), Color.argb(80, 255, 255, 255), Color.argb(0, 255, 255, 255)),
+            null, Shader.TileMode.CLAMP
+        )
+        sweepPaint.shader = sweepShader
+    }
+
+    override fun draw(c: Canvas) {
+        val b = bounds
+        if (b.isEmpty) return
+        rf.set(b)
+        c.drawRoundRect(rf, r, r, basePaint)
+        c.save()
+        path.reset()
+        path.addRoundRect(rf, r, r, Path.Direction.CW)
+        c.clipPath(path)
+        c.drawRect(rf.left, rf.top, rf.right, rf.top + rf.height() * 0.55f, shinePaint)
+        val sh = sweepShader
+        if (sweep in 0f..1f && sh != null) {
+            mat.setTranslate(rf.left - sweepW + (rf.width() + sweepW) * sweep, 0f)
+            sh.setLocalMatrix(mat)
+            c.drawRect(rf, sweepPaint)
+        }
+        if (press > 0f) {
+            pressPaint.color = Color.argb((50 * press).toInt().coerceIn(0, 255), 255, 255, 255)
+            c.drawRect(rf, pressPaint)
+        }
+        c.restore()
+        val h1 = rimPaint.strokeWidth / 2f
+        rf.inset(h1, h1)
+        c.drawRoundRect(rf, max(0f, r - h1), max(0f, r - h1), rimPaint)
+        val gap = d * 1.2f
+        rf.inset(gap, gap)
+        c.drawRoundRect(rf, max(0f, r - h1 - gap), max(0f, r - h1 - gap), innerPaint)
+    }
+
+    override fun getOutline(outline: Outline) {
+        outline.setRoundRect(bounds, r)
+    }
+
+    override fun isStateful(): Boolean = true
+
+    override fun onStateChange(state: IntArray): Boolean {
+        val p = state.contains(android.R.attr.state_pressed)
+        if (p == pressed) return false
+        pressed = p
+        pressAnim?.cancel()
+        val a = ValueAnimator.ofFloat(press, if (p) 1f else 0f)
+        a.duration = if (p) 90L else 260L
+        a.addUpdateListener {
+            press = it.animatedValue as Float
+            invalidateSelf()
+        }
+        a.start()
+        pressAnim = a
+        return true
+    }
+
+    override fun setVisible(visible: Boolean, restart: Boolean): Boolean {
+        val changed = super.setVisible(visible, restart)
+        if (visible) startAnim() else stopAnim()
+        return changed
+    }
+
+    private fun startAnim() {
+        if (anim != null) return
+        val a = ValueAnimator.ofFloat(0f, 1f)
+        a.duration = 4400
+        a.repeatCount = ValueAnimator.INFINITE
+        a.interpolator = LinearInterpolator()
+        a.addUpdateListener {
+            if (callback == null) {
+                stopAnim()
+                return@addUpdateListener
+            }
+            val t = it.animatedValue as Float
+            // the light moves only in the first part of each round, then it rests
+            val s = if (t < 0.2f) t / 0.2f else -1f
+            if (s != sweep) {
+                sweep = s
+                invalidateSelf()
+            }
+        }
+        a.start()
+        // buttons side by side do not flash together
+        a.currentPlayTime = (Math.random() * 4400.0).toLong()
+        anim = a
+    }
+
+    private fun stopAnim() {
+        anim?.cancel()
+        anim = null
+        pressAnim?.cancel()
+        pressAnim = null
+        sweep = -1f
+    }
+
+    override fun setAlpha(alpha: Int) {}
+    override fun setColorFilter(colorFilter: ColorFilter?) {}
+    @Suppress("OVERRIDE_DEPRECATION")
+    override fun getOpacity(): Int = PixelFormat.TRANSLUCENT
 }

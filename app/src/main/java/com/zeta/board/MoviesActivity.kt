@@ -16,6 +16,7 @@ import android.text.InputType
 import android.text.TextUtils
 import android.text.TextWatcher
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
@@ -82,6 +83,8 @@ class MoviesActivity : Activity() {
     private var searchRun: Runnable? = null
     private var cols = 3
     private var lastRecover = 0L
+    private var lastAnim = -1
+    private var player: TrailerPlayer? = null
 
     // ------------------------------------------------------------ screen
 
@@ -124,14 +127,16 @@ class MoviesActivity : Activity() {
         grid.isVerticalScrollBarEnabled = false
         adapter = PosterAdapter()
         grid.adapter = adapter
-        grid.setOnItemClickListener { _, _, pos, _ ->
+        grid.setOnItemClickListener { _, v, pos, _ ->
             if (pos in 0 until items.size) {
+                tick(v)
                 hideKeyboard()
                 detail.show(items[pos])
             }
         }
-        grid.setOnItemLongClickListener { _, _, pos, _ ->
+        grid.setOnItemLongClickListener { _, v, pos, _ ->
             if (pos in 0 until items.size) {
+                tick(v, HapticFeedbackConstants.LONG_PRESS)
                 toggleSaved(items[pos])
                 adapter.notifyDataSetChanged()
                 if (mode == 5) showMyList()
@@ -178,11 +183,14 @@ class MoviesActivity : Activity() {
     }
 
     override fun onStop() {
+        player?.dismiss()
         watcher.stop()
         super.onStop()
     }
 
     override fun onDestroy() {
+        player?.dismiss()
+        player = null
         searchRun?.let { ui.removeCallbacks(it) }
         gen++
         pool.shutdownNow()
@@ -195,6 +203,21 @@ class MoviesActivity : Activity() {
             search.text.isNotEmpty() -> search.setText("")
             else -> super.onBackPressed()
         }
+    }
+
+    /** A short tick under the finger when something is tapped. */
+    private fun tick(v: View?, kind: Int = HapticFeedbackConstants.VIRTUAL_KEY) {
+        try {
+            v?.performHapticFeedback(kind)
+        } catch (e: Exception) {
+        }
+    }
+
+    private fun playTrailer(key: String, title: String) {
+        player?.dismiss()
+        val p = TrailerPlayer(this, key, title)
+        player = p
+        p.show()
     }
 
     private fun hideKeyboard() {
@@ -215,7 +238,7 @@ class MoviesActivity : Activity() {
         back.setImageResource(R.drawable.ic_back)
         back.setColorFilter(Color.WHITE)
         back.setPadding(dp(11), dp(11), dp(11), dp(11))
-        back.background = GlassDrawable(back, null, dp(23).toFloat())
+        back.background = GlossDrawable(dp(15).toFloat(), resources.displayMetrics.density)
         back.contentDescription = "Back"
         back.setOnClickListener { onBackPressed() }
         row.addView(back, LinearLayout.LayoutParams(dp(46), dp(46)))
@@ -344,12 +367,10 @@ class MoviesActivity : Activity() {
         for ((i, c) in chipViews.withIndex()) {
             val on = mode == i
             if (on) {
-                val g = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Pal.CYAN, Pal.PURPLE))
-                g.cornerRadius = dp(20).toFloat()
-                c.background = g
+                c.background = GlossDrawable(dp(13).toFloat(), resources.displayMetrics.density, intArrayOf(Pal.CYAN, Pal.PURPLE))
                 c.setTextColor(Color.WHITE)
             } else {
-                c.background = mvRound(Pal.CARD, dp(20).toFloat(), Pal.STROKE, 1)
+                c.background = GlossDrawable(dp(13).toFloat(), resources.displayMetrics.density)
                 c.setTextColor(Pal.MUTED)
             }
             if (i == chipNames.size - 1) {
@@ -362,6 +383,13 @@ class MoviesActivity : Activity() {
     }
 
     private fun pickChip(i: Int) {
+        val cv = chipViews[i]
+        tick(cv)
+        cv.animate().cancel()
+        cv.scaleX = 0.9f
+        cv.scaleY = 0.9f
+        cv.animate().scaleX(1f).scaleY(1f).setDuration(260)
+            .setInterpolator(android.view.animation.OvershootInterpolator(3f)).start()
         chipMode = i
         mode = i
         if (search.text.isNotEmpty()) {
@@ -386,6 +414,11 @@ class MoviesActivity : Activity() {
             val cell = (convertView as? PosterCell) ?: PosterCell(this@MoviesActivity)
             val m = items[position]
             cell.bind(m, saved.contains(m.id))
+            if (position > lastAnim) {
+                // a poster that shows for the first time slides up, one after the other
+                lastAnim = position
+                cell.enter((position % cols) * 50L + minOf(position / cols, 4) * 60L)
+            }
             return cell
         }
     }
@@ -432,6 +465,7 @@ class MoviesActivity : Activity() {
 
     private fun reload() {
         gen++
+        lastAnim = -1
         items.clear()
         adapter.notifyDataSetChanged()
         page = 0
@@ -607,9 +641,10 @@ class MoviesActivity : Activity() {
         private val stack = ArrayList<Movie>()
         private val pulses = ArrayList<ValueAnimator>()
         private var curGen = 0
-        private var heartBtn: Heart3D? = null
+        private var heartIc: ImageView? = null
         private var failed = false
         private var curMovie: Movie? = null
+        private var shownId = -1
         private var listBtn: ActionPill? = null
         var open = false
             private set
@@ -738,15 +773,18 @@ class MoviesActivity : Activity() {
 
         private fun toggle(m: Movie) {
             toggleSaved(m)
-            heartBtn?.setLiked(saved.contains(m.id), true)
+            heartIc?.let { paintHeart(it, saved.contains(m.id), true) }
             listBtn?.let { paintList(it, saved.contains(m.id)) }
         }
 
         private fun circle(content: View, backdrop: ImageView?, glass: MutableList<View>, onClick: () -> Unit): FrameLayout {
             val f = FrameLayout(this@MoviesActivity)
-            f.background = GlassDrawable(f, backdrop, dp(21).toFloat())
+            f.background = GlossDrawable(dp(14).toFloat(), resources.displayMetrics.density)
             glass.add(f)
-            f.setOnClickListener { onClick() }
+            f.setOnClickListener {
+                tick(f)
+                onClick()
+            }
             f.addView(content, LayoutParams(MATCH, MATCH))
             return f
         }
@@ -755,8 +793,23 @@ class MoviesActivity : Activity() {
             val b = ActionPill(this@MoviesActivity, filled)
             b.set(label, icon, Color.WHITE)
             b.alpha = if (on) 1f else 0.45f
-            if (on) b.setOnClickListener { onClick() }
+            if (on) b.setOnClickListener {
+                tick(b)
+                onClick()
+            }
             return b
+        }
+
+        private fun paintHeart(v: ImageView, on: Boolean, pop: Boolean) {
+            v.setImageResource(if (on) R.drawable.ic_heart_fill else R.drawable.ic_heart)
+            v.setColorFilter(if (on) MV_RED else Color.WHITE)
+            if (pop) {
+                v.animate().cancel()
+                v.scaleX = 0.6f
+                v.scaleY = 0.6f
+                v.animate().scaleX(1f).scaleY(1f).setDuration(320)
+                    .setInterpolator(android.view.animation.OvershootInterpolator(3.5f)).start()
+            }
         }
 
         private fun paintList(b: ActionPill, inList: Boolean) {
@@ -768,11 +821,7 @@ class MoviesActivity : Activity() {
         }
 
         private fun openTrailer(key: String) {
-            try {
-                startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.youtube.com/watch?v=$key")))
-            } catch (e: Exception) {
-                Toast.makeText(this@MoviesActivity, "Couldn't open the trailer", Toast.LENGTH_SHORT).show()
-            }
+            playTrailer(key, curMovie?.title ?: "")
         }
 
         private fun render(m: Movie, d: Detail?, err: String?) {
@@ -784,11 +833,15 @@ class MoviesActivity : Activity() {
 
             // picture header with back and heart
             val head = FrameLayout(ctx)
+            // the picture box has the same shape as the picture (16:9), so the whole photo is shown, not a cut-out
+            val hasBd = m.backdrop != null
+            val headH = (resources.displayMetrics.widthPixels * 9f / 16f).toInt().coerceIn(dp(190), dp(320))
             val bd = ImageView(ctx)
-            bd.scaleType = ImageView.ScaleType.CENTER_CROP
+            // a movie with no wide picture shows its whole poster in the middle instead of a zoomed piece of it
+            bd.scaleType = if (hasBd) ImageView.ScaleType.CENTER_CROP else ImageView.ScaleType.FIT_CENTER
             bd.setBackgroundColor(Pal.TILE)
             val glass = ArrayList<View>()
-            MovieImages.load(ctx, Tmdb.img("w780", m.backdrop ?: m.poster), bd) {
+            MovieImages.load(ctx, Tmdb.img(if (hasBd) "w1280" else "w500", m.backdrop ?: m.poster), bd) {
                 for (g in glass) g.invalidate()
             }
             head.addView(bd, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -802,19 +855,18 @@ class MoviesActivity : Activity() {
             val backIc = ImageView(ctx)
             backIc.setImageResource(R.drawable.ic_back)
             backIc.setColorFilter(Color.WHITE)
-            backIc.setPadding(dp(10), dp(10), dp(10), dp(10))
-            val backBtn = circle(backIc, bd, glass) { back() }
-            val blp = FrameLayout.LayoutParams(dp(42), dp(42), Gravity.TOP or Gravity.START)
+            backIc.setPadding(dp(11), dp(11), dp(11), dp(11))
+            val backBtn = circle(backIc, if (hasBd) bd else null, glass) { back() }
+            val blp = FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.START)
             blp.setMargins(dp(14), dp(14), 0, 0)
             head.addView(backBtn, blp)
 
-            val hb = Heart3D(ctx)
-            hb.setLiked(saved.contains(m.id), false)
-            heartBtn = hb
-            val hbBox = FrameLayout(ctx)
-            hbBox.addView(hb, FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER))
-            val heartWrap = circle(hbBox, bd, glass) { toggle(m) }
-            val hlp = FrameLayout.LayoutParams(dp(42), dp(42), Gravity.TOP or Gravity.END)
+            val hi = ImageView(ctx)
+            hi.setPadding(dp(11), dp(11), dp(11), dp(11))
+            paintHeart(hi, saved.contains(m.id), false)
+            heartIc = hi
+            val heartWrap = circle(hi, if (hasBd) bd else null, glass) { toggle(m) }
+            val hlp = FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.END)
             hlp.setMargins(0, dp(14), dp(14), 0)
             head.addView(heartWrap, hlp)
             // big play button in the middle of the picture when there is a trailer
@@ -833,27 +885,42 @@ class MoviesActivity : Activity() {
                 val pilp = FrameLayout.LayoutParams(dp(28), dp(28), Gravity.CENTER)
                 pilp.leftMargin = dp(3)
                 pb.addView(pi, pilp)
-                pb.setOnClickListener { openTrailer(tk) }
+                pb.setOnClickListener {
+                    tick(pb)
+                    openTrailer(tk)
+                }
                 head.addView(pb, FrameLayout.LayoutParams(dp(58), dp(58), Gravity.CENTER))
+                val br = ValueAnimator.ofFloat(1f, 1.09f)
+                br.duration = 900
+                br.repeatMode = ValueAnimator.REVERSE
+                br.repeatCount = ValueAnimator.INFINITE
+                br.addUpdateListener {
+                    val v = it.animatedValue as Float
+                    pb.scaleX = v
+                    pb.scaleY = v
+                }
+                br.start()
+                pulses.add(br)
             }
-            body.addView(head, LinearLayout.LayoutParams(MATCH, dp(220)))
+            body.addView(head, LinearLayout.LayoutParams(MATCH, headH))
 
             // poster + title + facts
             val info = LinearLayout(ctx)
             info.orientation = LinearLayout.HORIZONTAL
             info.setPadding(dp(16), 0, dp(16), 0)
-            // the whole poster, as a 3D card that rises over the picture
+            // the whole poster as a clean card
             info.clipChildren = false
             info.clipToPadding = false
             val poster = PosterPic(ctx)
             MovieImages.load(ctx, Tmdb.img("w342", m.poster), poster.image)
             val plp = LinearLayout.LayoutParams(dp(112), WRAP)
-            plp.topMargin = -dp(64)
+            // the poster sits below the picture (it no longer covers a part of it), so both are seen whole
+            plp.topMargin = dp(16)
             info.addView(poster, plp)
 
             val facts = LinearLayout(ctx)
             facts.orientation = LinearLayout.VERTICAL
-            facts.setPadding(dp(14), dp(6), 0, 0)
+            facts.setPadding(dp(14), dp(14), 0, 0)
             val title = text(m.title, 21f, Color.WHITE, true)
             title.maxLines = 3
             title.ellipsize = TextUtils.TruncateAt.END
@@ -939,7 +1006,7 @@ class MoviesActivity : Activity() {
                 card.addView(tx, LinearLayout.LayoutParams(0, WRAP, 1f))
                 val retry = text("Retry", 12.5f, Color.WHITE, true)
                 retry.setPadding(dp(12), dp(7), dp(12), dp(7))
-                retry.background = mvRound(Color.argb(60, 255, 255, 255), dp(16).toFloat())
+                retry.background = GlossDrawable(dp(12).toFloat(), resources.displayMetrics.density)
                 retry.setOnClickListener {
                     render(m, null, null)
                     fetch(m)
@@ -986,15 +1053,14 @@ class MoviesActivity : Activity() {
                 body.addView(st)
             }
 
+            val storyEnd = body.childCount
             if (d == null && err == null) {
                 // loading placeholders for the rest
                 for (w in intArrayOf(70, 90, 55)) {
-                    val bar = View(ctx)
-                    bar.background = mvRound(Pal.TILE, dp(6).toFloat())
+                    val bar = ShimmerView(ctx, dp(6).toFloat())
                     val lp = LinearLayout.LayoutParams(dp(w * 3), dp(12))
                     lp.setMargins(dp(16), dp(16), 0, 0)
                     body.addView(bar, lp)
-                    pulse(bar)
                 }
             }
 
@@ -1006,7 +1072,23 @@ class MoviesActivity : Activity() {
 
             val foot = View(ctx)
             body.addView(foot, LinearLayout.LayoutParams(MATCH, dp(36)))
+            // sections slide up one after the other; when the details arrive only the new sections do
+            val again = shownId == m.id && d != null
+            shownId = m.id
+            reveal(if (again) storyEnd else 0)
             scroll.scrollTo(0, 0)
+        }
+
+        private fun reveal(from: Int) {
+            val n = body.childCount
+            for (i in from until n) {
+                val v = body.getChildAt(i)
+                v.alpha = 0f
+                v.translationY = dp(14).toFloat()
+                v.animate().alpha(1f).translationY(0f)
+                    .setStartDelay(minOf(i - from, 9) * 45L).setDuration(300)
+                    .setInterpolator(DecelerateInterpolator()).start()
+            }
         }
 
         private fun renderWatch(d: Detail) {

@@ -1,3 +1,10 @@
+- IMPROVED: Movies buttons now have a dark glossy tile look (deep black, bright rim, soft shine) with a light that sweeps over them now and then and a glow when pressed. Back, Heart, tabs, Trailer / My List / Share, Explore, Retry and the trailer player buttons
+- FIXED: Movie page: the poster card no longer sits on top of the picture and hides a part of it. The picture and the poster are both shown whole, one under the other
+- FIXED: Movie page: the top picture now has the same shape as the photo (16:9) so the whole photo is shown, not a zoomed square piece. A movie with no wide photo shows its whole poster in the middle instead
+- IMPROVED: Movie page buttons: cleaner round Back and Heart buttons with sharp icons and a heart pop, taller Trailer / My List / Share buttons with a soft glow under the main one
+- NEW: Movies: trailers now play inside the app in a full screen player with a close button (and an Open in YouTube button if a trailer cannot play there)
+- NEW: Movies: smooth shimmer loading instead of grey blocks, posters slide up one after the other, and the movie page sections slide in. The big play button gently breathes
+- NEW: Soft tap feel (a short vibration tick) on the home Movies banner, tabs, posters, and the movie page buttons, with small press animations. The Explore button breathes gently
 - IMPROVED: Movie page looks more professional: a round score badge that fills up to the rating, genre tags, gradient ring around cast photos, section headings with an accent bar, and a Read more button for long stories
 - CHANGED: Removed the notice text at the bottom of the movie page
 - NEW: The Movies card on the home page is now a wide cinema banner. Real pictures of this week's trending films slowly zoom and melt into each other behind the text, with an Explore button and the name and rating of the film on show in the corner. Without internet it keeps a clean animated look instead of pictures

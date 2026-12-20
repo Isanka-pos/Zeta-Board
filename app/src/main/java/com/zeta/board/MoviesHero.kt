@@ -19,6 +19,7 @@ import android.os.Handler
 import android.os.Looper
 import android.text.TextUtils
 import android.view.Gravity
+import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
 import android.view.ViewOutlineProvider
@@ -206,6 +207,7 @@ class MoviesHero(ctx: Context, private val onOpen: () -> Unit) : FrameLayout(ctx
     private val infoTitle = TextView(ctx)
     private val infoMeta = TextView(ctx)
     private val dots = LinearLayout(ctx)
+    private val cta = LinearLayout(ctx)
 
     private var feats: List<Movie> = emptyList()
     private var idx = 0
@@ -298,13 +300,10 @@ class MoviesHero(ctx: Context, private val onOpen: () -> Unit) : FrameLayout(ctx
             LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT).also { it.topMargin = px(3f) }
         )
 
-        val cta = LinearLayout(ctx)
         cta.orientation = LinearLayout.HORIZONTAL
         cta.gravity = Gravity.CENTER
         cta.setPadding(px(16f), px(9f), px(20f), px(9f))
-        val g = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Pal.CYAN, Pal.PURPLE))
-        g.cornerRadius = 24f * d
-        cta.background = g
+        cta.background = GlossDrawable(14f * d, d, intArrayOf(Pal.CYAN, Pal.PURPLE))
         val pi = ImageView(ctx)
         pi.setImageResource(R.drawable.ic_play)
         pi.setColorFilter(Color.WHITE)
@@ -367,9 +366,12 @@ class MoviesHero(ctx: Context, private val onOpen: () -> Unit) : FrameLayout(ctx
     }
 
     override fun setPressed(pressed: Boolean) {
+        val was = isPressed
         super.setPressed(pressed)
         animate().cancel()
         if (pressed) {
+            // a short tick under the finger
+            if (!was) performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             animate().scaleX(0.97f).scaleY(0.97f).setDuration(100).start()
         } else {
             animate().scaleX(1f).scaleY(1f).setDuration(260).setInterpolator(OvershootInterpolator(2f)).start()
@@ -496,6 +498,10 @@ class MoviesHero(ctx: Context, private val onOpen: () -> Unit) : FrameLayout(ctx
             a.interpolator = LinearInterpolator()
             a.addUpdateListener {
                 t = it.animatedValue as Float
+                // the Explore button breathes very gently
+                val br = 1f + 0.035f * sin(t * 2f * Math.PI.toFloat())
+                cta.scaleX = br
+                cta.scaleY = br
                 // the light moves only in the first part of each round, so most frames cost nothing
                 if (t < 0.45f) invalidate()
             }

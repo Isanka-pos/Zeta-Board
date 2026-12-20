@@ -1,6 +1,7 @@
 Zeta Board - changed and new files only (Movies redesign)
 
 NEW
+  app/src/main/java/com/zeta/board/TrailerPlayer.kt   in-app trailer player
   app/src/main/res/drawable/ic_play.xml, ic_heart.xml, ic_heart_fill.xml, ic_share.xml   icons (replace the symbols and emoji)
 
 CHANGED
