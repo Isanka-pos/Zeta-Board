@@ -609,6 +609,8 @@ class MainActivity : Activity() {
             gravity = Gravity.CENTER
             layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
         }
+        styleStatusHeader(c)
+        ZetaIcon.above(c.getChildAt(0) as TextView, ZetaIcon.Kind.STATUS, 52)
         statusStat = tv("", 13f, Pal.MUTED)
         c.addView(statusStat, LinearLayout.LayoutParams(WRAP, WRAP).also { it.topMargin = dp(12) })
 
@@ -624,30 +626,45 @@ class MainActivity : Activity() {
         val w4b = pill("Allow WhatsApp Business") { openStatusSetup("w4b") }
         w4b.background = roundBg(Pal.BG, 30, Pal.STROKE, 1)
         add(w4b, 16)
+        for (i in c.childCount - 3 until c.childCount) StatusType.button(c.getChildAt(i) as TextView)
         for (i in c.childCount - 3 until c.childCount) c.getChildAt(i).setPadding(dp(18), dp(14), dp(18), dp(14))
-        add(tv("Only statuses you have already viewed in WhatsApp can be saved.", 12f, Pal.MUTED).also { it.gravity = Gravity.CENTER }, 14)
+        add(tv("Only statuses you have already viewed in WhatsApp can be saved.", 12f, Pal.MUTED).also { it.gravity = Gravity.CENTER; StatusType.accent(it) }, 14)
         return c
+    }
+
+    /** Big gradient title and spaced subtitle for the Status Saver cards. */
+    private fun styleStatusHeader(c: LinearLayout) {
+        val title = c.getChildAt(0) as TextView
+        title.textSize = 21f
+        StatusType.title(title)
+        StatusType.gradient(title, Color.WHITE, Pal.CYAN, Pal.PURPLE)
+        val sub = c.getChildAt(1) as TextView
+        sub.textSize = 11f
+        StatusType.label(sub)
     }
 
     /** Short readme shown under the Status Saver card. */
     private fun statusGuideCard(): View {
         val c = card("How to use", "Three easy steps")
         for (i in 0 until c.childCount) (c.getChildAt(i) as TextView).gravity = Gravity.CENTER
+        styleStatusHeader(c)
+        ZetaIcon.above(c.getChildAt(0) as TextView, ZetaIcon.Kind.GUIDE, 46)
+        val stepIcons = listOf(ZetaIcon.Kind.SHIELD, ZetaIcon.Kind.EYE, ZetaIcon.Kind.SAVE)
         listOf(
             "1. Allow access" to "Tap Allow, then \u201CUse this folder\u201D",
             "2. View in WhatsApp" to "Watch the statuses you want to keep",
             "3. Save or share" to "Open Status Saver and tap Save. Find them again in the Saved tab"
-        ).forEach { (title, body) ->
+        ).forEachIndexed { i, (title, body) ->
             val box = LinearLayout(this)
             box.orientation = LinearLayout.VERTICAL
             box.setPadding(dp(14), dp(12), dp(14), dp(12))
             box.background = roundBg(Pal.BG, 18, Pal.STROKE, 1)
-            box.addView(tv(title, 14f, Pal.CYAN, true).also { it.gravity = Gravity.CENTER })
-            box.addView(tv(body, 12f, Color.WHITE, true).also { it.gravity = Gravity.CENTER })
+            box.addView(tv(title, 14f, Pal.CYAN, true).also { it.gravity = Gravity.CENTER; StatusType.title(it); ZetaIcon.above(it, stepIcons[i], 38) })
+            box.addView(tv(body, 12f, Color.WHITE).also { it.gravity = Gravity.CENTER; StatusType.body(it) })
             c.addView(box, LinearLayout.LayoutParams(MATCH, WRAP).also { it.topMargin = dp(12) })
         }
         c.addView(
-            tv("Please ask the owner before you re-post their status.", 12f, Pal.MUTED, true).also { it.gravity = Gravity.CENTER },
+            tv("Please ask the owner before you re-post their status.", 12f, Pal.MUTED).also { it.gravity = Gravity.CENTER; StatusType.accent(it) },
             LinearLayout.LayoutParams(MATCH, WRAP).also { it.topMargin = dp(14) }
         )
         return c
@@ -660,13 +677,18 @@ class MainActivity : Activity() {
     private fun refreshStatusStat() {
         val n = StatusRepo.folders(this).size
         val names = StatusRepo.folders(this).joinToString(" + ") { if (StatusRepo.kindOf(it.docId) == "w4b") "Business" else "WhatsApp" }
-        statusStat.text = if (n == 0) "Not set up yet. Tap Allow WhatsApp, then \u201CUse this folder\u201D." else "\u2713 Connected: $names"
+        statusStat.text = if (n == 0) "Not set up yet. Tap Allow WhatsApp, then \u201CUse this folder\u201D." else "Connected: $names"
         if (n == 0) {
             statusStat.setTextColor(Pal.MUTED)
             statusStat.background = null
+            statusStat.typeface = Typeface.DEFAULT
+            statusStat.letterSpacing = 0f
+            statusStat.setShadowLayer(0f, 0f, 0f, 0)
+            statusStat.setCompoundDrawables(null, null, null, null)
             statusStat.setPadding(0, 0, 0, 0)
         } else {
-            statusStat.typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
+            StatusType.title(statusStat)
+            ZetaIcon.before(statusStat, ZetaIcon.Kind.CHECK, 18)
             statusStat.setTextColor(Color.WHITE)
             statusStat.letterSpacing = 0.03f
             statusStat.setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.argb(90, 0, 0, 0))

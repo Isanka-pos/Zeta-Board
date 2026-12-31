@@ -23,12 +23,16 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
 import android.widget.FrameLayout
-import android.widget.GridView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import java.text.SimpleDateFormat
+import java.util.Locale
+import java.util.Date
+import java.util.Calendar
+import android.widget.ListView
 import android.widget.VideoView
 import java.io.File
 import java.util.concurrent.Executors
@@ -38,6 +42,7 @@ class StatusActivity : Activity() {
 
     private class SquareCell(c: Activity) : FrameLayout(c) {
         val image = ImageView(c)
+        val ring = View(c)
         val play = TextView(c)
         val saved = TextView(c)
         val selection = View(c)
@@ -66,14 +71,19 @@ class StatusActivity : Activity() {
     private var showSetup = false
     private var busy = false
     private var loadGen = 0
-    private var viewing: StatusItem? = null
+    @Volatile private var viewing: StatusItem? = null
+    private var seen = LinkedHashSet<String>()
+    private var rows: List<Row> = emptyList()
+    private var downX = 0f
+    private var downY = 0f
     private var pendingSave: List<StatusItem>? = null
 
     private lateinit var subtitle: TextView
     private lateinit var chipRow: LinearLayout
     private lateinit var selectAll: TextView
     private val chips = ArrayList<TextView>()
-    private lateinit var grid: GridView
+    private lateinit var grid: ListView
+    private lateinit var viewerCount: TextView
     private lateinit var emptyScroll: ScrollView
     private lateinit var emptyBox: LinearLayout
     private lateinit var bar: LinearLayout
@@ -83,16 +93,76 @@ class StatusActivity : Activity() {
     private lateinit var viewerVideo: VideoView
     private lateinit var viewerSave: TextView
 
+    /** A line of the list: a date title, or one row of pictures. */
+    private class Row(val title: String?, val items: List<StatusItem>)
+
+    private fun columns(): Int = ((resources.displayMetrics.widthPixels - dp(20)) / dp(112)).coerceIn(3, 6)
+
     private val adapter = object : BaseAdapter() {
-        override fun getCount(): Int = shown.size
-        override fun getItem(position: Int): Any = shown[position]
+        override fun getCount(): Int = rows.size
+        override fun getItem(position: Int): Any = rows[position]
         override fun getItemId(position: Int): Long = position.toLong()
+        override fun getViewTypeCount(): Int = 2
+        override fun getItemViewType(position: Int): Int = if (rows[position].title != null) 0 else 1
+        override fun isEnabled(position: Int): Boolean = false
+        override fun areAllItemsEnabled(): Boolean = false
 
         override fun getView(position: Int, convert: View?, parent: ViewGroup?): View {
-            val cell = (convert as? SquareCell) ?: newCell()
-            bind(cell, shown[position])
-            return cell
+            val row = rows[position]
+            if (row.title != null) {
+                val t = (convert as? TextView) ?: text("", 12f, Pal.MUTED, true).also {
+                    StatusType.label(it)
+                    it.setPadding(dp(6), dp(14), dp(6), dp(6))
+                }
+                t.text = row.title
+                return t
+            }
+            val cols = columns()
+            val size = (resources.displayMetrics.widthPixels - dp(20)) / cols
+            val line = (convert as? LinearLayout) ?: LinearLayout(this@StatusActivity).also { l ->
+                repeat(cols) { l.addView(newCell(), LinearLayout.LayoutParams(size, size)) }
+            }
+            for (i in 0 until line.childCount) {
+                val cell = line.getChildAt(i) as SquareCell
+                val item = row.items.getOrNull(i)
+                cell.visibility = if (item == null) View.INVISIBLE else View.VISIBLE
+                if (item == null) continue
+                bind(cell, item)
+                cell.setOnClickListener { if (selected.isEmpty()) openViewer(item) else toggle(item) }
+                cell.setOnLongClickListener {
+                    toggle(item)
+                    true
+                }
+            }
+            return line
         }
+    }
+
+    private fun dayName(time: Long): String {
+        val day = Calendar.getInstance()
+        day.timeInMillis = time
+        val ref = Calendar.getInstance()
+        fun same() = day.get(Calendar.YEAR) == ref.get(Calendar.YEAR) && day.get(Calendar.DAY_OF_YEAR) == ref.get(Calendar.DAY_OF_YEAR)
+        if (same()) return "Today"
+        ref.add(Calendar.DAY_OF_YEAR, -1)
+        if (same()) return "Yesterday"
+        return SimpleDateFormat("d MMMM yyyy", Locale.US).format(Date(time))
+    }
+
+    private fun buildRows(): List<Row> {
+        val out = ArrayList<Row>()
+        shown.groupBy { dayName(it.modified) }.forEach { (day, items) ->
+            out.add(Row(day, emptyList()))
+            items.chunked(columns()).forEach { out.add(Row(null, it)) }
+        }
+        return out
+    }
+
+    private fun markSeen(item: StatusItem) {
+        if (!seen.add(item.name)) return
+        while (seen.size > 600) seen.remove(seen.first())
+        Prefs.setS(this, "status_seen", seen.joinToString("\n"))
+        adapter.notifyDataSetChanged()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -107,6 +177,7 @@ class StatusActivity : Activity() {
             finish()
             return
         }
+        seen = LinkedHashSet(Prefs.getS(this, "status_seen", "").split("\n").filter { it.isNotEmpty() })
         setContentView(build())
     }
 
@@ -159,10 +230,12 @@ class StatusActivity : Activity() {
         titles.orientation = LinearLayout.VERTICAL
         titles.setPadding(dp(12), 0, dp(8), 0)
         val heading = text("Status Saver", 23f, Color.WHITE, true)
-        heading.typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
+        StatusType.title(heading)
+        ZetaIcon.before(heading, ZetaIcon.Kind.STATUS, 30)
         titles.addView(heading)
         shine(heading)
         subtitle = text("Loading\u2026", 12f, Pal.MUTED, false)
+        StatusType.strong(subtitle)
         titles.addView(subtitle)
         header.addView(titles, LinearLayout.LayoutParams(0, WRAP, 1f))
         header.addView(iconButton(R.drawable.ic_tune, "Status folders") {
@@ -198,25 +271,13 @@ class StatusActivity : Activity() {
         page.addView(all, LinearLayout.LayoutParams(MATCH, WRAP))
 
         val content = FrameLayout(this)
-        grid = GridView(this)
-        grid.numColumns = GridView.AUTO_FIT
-        grid.columnWidth = dp(108)
-        grid.stretchMode = GridView.STRETCH_COLUMN_WIDTH
-        grid.horizontalSpacing = dp(6)
-        grid.verticalSpacing = dp(6)
-        grid.setPadding(dp(12), 0, dp(12), dp(16))
+        grid = ListView(this)
+        grid.divider = null
+        grid.setPadding(dp(10), 0, dp(10), dp(16))
         grid.clipToPadding = false
         grid.selector = ColorDrawable(Color.TRANSPARENT)
         grid.isVerticalScrollBarEnabled = false
         grid.adapter = adapter
-        grid.setOnItemClickListener { _, _, position, _ ->
-            val item = shown.getOrNull(position) ?: return@setOnItemClickListener
-            if (selected.isEmpty()) openViewer(item) else toggle(item)
-        }
-        grid.setOnItemLongClickListener { _, _, position, _ ->
-            shown.getOrNull(position)?.let { toggle(it) }
-            true
-        }
         content.addView(grid, FrameLayout.LayoutParams(MATCH, MATCH))
         emptyScroll = ScrollView(this)
         emptyScroll.isFillViewport = true
@@ -276,7 +337,8 @@ class StatusActivity : Activity() {
             2 -> l.items.filter { it.video }
             3 -> gallery
             else -> l.items
-        }
+        }.sortedByDescending { it.modified }
+        rows = buildRows()
         subtitle.text = if (filter == 3) "${gallery.size} saved by Zeta Board" else if (l.folders == 0) "Set up once to begin" else "${l.items.size} statuses \u2022 tap to view, hold to select"
         chipRow.visibility = if (setup) View.GONE else View.VISIBLE
         paintChips()
@@ -292,8 +354,7 @@ class StatusActivity : Activity() {
     private fun buildEmpty(l: StatusRepo.Listing, setup: Boolean) {
         emptyBox.removeAllViews()
         val icon = ImageView(this)
-        icon.setImageResource(R.drawable.ic_status)
-        icon.setColorFilter(Pal.CYAN)
+        icon.setImageDrawable(ZetaIcon(ZetaIcon.Kind.STATUS))
         emptyBox.addView(icon, LinearLayout.LayoutParams(dp(56), dp(56)).also { it.topMargin = dp(20) })
 
         fun add(v: View, top: Int, width: Int = MATCH) {
@@ -330,9 +391,10 @@ class StatusActivity : Activity() {
             texts.orientation = LinearLayout.VERTICAL
             texts.gravity = Gravity.CENTER_HORIZONTAL
             texts.addView(text(name, 15f, Color.WHITE, true))
-            val state = text(if (f != null) "\u2713 Connected" else "Not connected", 12f, Pal.MUTED, false)
+            val state = text(if (f != null) "Connected" else "Not connected", 12f, Pal.MUTED, false)
             if (f != null) {
-                state.typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
+                StatusType.title(state)
+                ZetaIcon.before(state, ZetaIcon.Kind.CHECK, 18)
                 state.setTextColor(Color.WHITE)
                 state.letterSpacing = 0.03f
                 state.setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.argb(90, 0, 0, 0))
@@ -365,40 +427,40 @@ class StatusActivity : Activity() {
         cell.image.scaleType = ImageView.ScaleType.CENTER_CROP
         cell.image.background = round(Pal.TILE, 14, null)
         cell.image.clipToOutline = true
-        cell.addView(cell.image, FrameLayout.LayoutParams(MATCH, MATCH))
+        cell.addView(cell.ring, FrameLayout.LayoutParams(MATCH, MATCH).also { it.setMargins(dp(2), dp(2), dp(2), dp(2)) })
+        cell.addView(cell.image, FrameLayout.LayoutParams(MATCH, MATCH).also { it.setMargins(dp(7), dp(7), dp(7), dp(7)) })
 
-        cell.play.text = "\u25B6"
-        cell.play.textSize = 11f
-        cell.play.setTextColor(Color.WHITE)
-        cell.play.gravity = Gravity.CENTER
-        cell.play.background = round(Color.argb(150, 0, 0, 0), 13, null)
-        cell.addView(cell.play, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.BOTTOM or Gravity.START).also { it.setMargins(dp(7), 0, 0, dp(7)) })
+        cell.play.background = ZetaIcon(ZetaIcon.Kind.PLAY)
+        cell.addView(cell.play, FrameLayout.LayoutParams(dp(26), dp(26), Gravity.BOTTOM or Gravity.START).also { it.setMargins(dp(11), 0, 0, dp(11)) })
 
-        cell.saved.text = "\u2713 Saved"
+        cell.saved.text = "Saved"
+        ZetaIcon.before(cell.saved, ZetaIcon.Kind.CHECK, 12)
         cell.saved.textSize = 10f
-        cell.saved.typeface = Typeface.DEFAULT_BOLD
+        StatusType.strong(cell.saved)
         cell.saved.setTextColor(Color.WHITE)
         cell.saved.setPadding(dp(7), dp(2), dp(7), dp(2))
         cell.saved.background = round(Color.argb(200, 20, 140, 70), 9, null)
-        cell.addView(cell.saved, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END).also { it.setMargins(0, 0, dp(7), dp(7)) })
+        cell.addView(cell.saved, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.BOTTOM or Gravity.END).also { it.setMargins(0, 0, dp(11), dp(11)) })
 
         cell.selection.background = GradientDrawable().also {
             it.cornerRadius = dp(14).toFloat()
             it.setColor(Color.argb(80, 168, 85, 247))
             it.setStroke(dp(3), Pal.PURPLE)
         }
-        cell.addView(cell.selection, FrameLayout.LayoutParams(MATCH, MATCH))
+        cell.addView(cell.selection, FrameLayout.LayoutParams(MATCH, MATCH).also { it.setMargins(dp(2), dp(2), dp(2), dp(2)) })
 
         cell.check.setImageResource(R.drawable.ic_check)
         cell.check.setColorFilter(Color.WHITE)
         cell.check.setPadding(dp(4), dp(4), dp(4), dp(4))
         cell.check.background = round(Pal.PURPLE, 12, null)
-        cell.addView(cell.check, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.TOP or Gravity.END).also { it.setMargins(0, dp(7), dp(7), 0) })
+        cell.addView(cell.check, FrameLayout.LayoutParams(dp(24), dp(24), Gravity.TOP or Gravity.END).also { it.setMargins(0, dp(11), dp(11), 0) })
         return cell
     }
 
     private fun bind(cell: SquareCell, item: StatusItem) {
         val on = item.key in selected
+        cell.ring.visibility = if (filter == 3) View.INVISIBLE else View.VISIBLE
+        cell.ring.background = StoryRing(item.name in seen, dp(3).toFloat(), dp(17).toFloat())
         cell.play.visibility = if (item.video) View.VISIBLE else View.GONE
         cell.saved.visibility = if (!on && item.name in savedSet) View.VISIBLE else View.GONE
         cell.selection.visibility = if (on) View.VISIBLE else View.GONE
@@ -463,20 +525,37 @@ class StatusActivity : Activity() {
             toast("Can't play this video")
             true
         }
-        // tap the video to pause or play
-        viewerVideo.setOnTouchListener { _, e ->
-            if (e.action == android.view.MotionEvent.ACTION_DOWN) {
-                if (viewerVideo.isPlaying) viewerVideo.pause() else viewerVideo.start()
+        media.addView(viewerVideo, FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER))
+        // one layer on top takes every touch: swipe for the next status, tap to pause or play
+        val touch = View(this)
+        touch.setOnTouchListener { _, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    downX = e.x
+                    downY = e.y
+                }
+                MotionEvent.ACTION_UP -> {
+                    val dx = e.x - downX
+                    val dy = e.y - downY
+                    if (Math.abs(dx) > dp(56) && Math.abs(dx) > Math.abs(dy)) {
+                        step(if (dx < 0) 1 else -1)
+                    } else if (Math.abs(dx) < dp(12) && Math.abs(dy) < dp(12) && viewing?.video == true) {
+                        if (viewerVideo.isPlaying) viewerVideo.pause() else viewerVideo.start()
+                    }
+                }
             }
             true
         }
-        media.addView(viewerVideo, FrameLayout.LayoutParams(MATCH, MATCH, Gravity.CENTER))
+        media.addView(touch, FrameLayout.LayoutParams(MATCH, MATCH))
         viewer.addView(media, FrameLayout.LayoutParams(MATCH, MATCH).also { it.setMargins(0, dp(64), 0, dp(78)) })
 
         viewer.addView(
             iconButton(R.drawable.ic_close, "Close") { closeViewer() },
             FrameLayout.LayoutParams(dp(44), dp(44), Gravity.TOP or Gravity.START).also { it.setMargins(dp(12), dp(12), 0, 0) }
         )
+
+        viewerCount = text("", 14f, Color.WHITE, true)
+        viewer.addView(viewerCount, FrameLayout.LayoutParams(WRAP, WRAP, Gravity.TOP or Gravity.CENTER_HORIZONTAL).also { it.topMargin = dp(24) })
 
         val actions = LinearLayout(this)
         actions.gravity = Gravity.CENTER
@@ -492,15 +571,37 @@ class StatusActivity : Activity() {
     }
 
     private fun openViewer(item: StatusItem) {
-        viewing = item
         viewer.visibility = View.VISIBLE
         viewer.alpha = 0f
         viewer.scaleX = 0.94f
         viewer.scaleY = 0.94f
         viewer.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200).start()
-        viewerSave.text = if (filter == 3 || item.name in savedSet) "\u2713 Saved" else "Save"
+        show(item)
+    }
+
+    /** +1 = the next status, -1 = the one before. Stops at both ends. */
+    private fun step(by: Int) {
+        val now = shown.indexOfFirst { it.key == viewing?.key }
+        if (now < 0) return
+        val next = shown.getOrNull(now + by) ?: return
+        show(next)
+        val media = viewerImage.parent as View
+        media.animate().cancel()
+        media.translationX = (dp(60) * by).toFloat()
+        media.alpha = 0.3f
+        media.animate().translationX(0f).alpha(1f).setDuration(180).start()
+    }
+
+    private fun show(item: StatusItem) {
+        viewerVideo.stopPlayback()
+        viewing = item
+        markSeen(item)
+        val index = shown.indexOfFirst { it.key == item.key }
+        viewerCount.text = if (index < 0) "" else "${index + 1} / ${shown.size}"
+        viewerSave.text = if (filter == 3 || item.name in savedSet) "Saved" else "Save"
         if (item.video) {
             viewerImage.visibility = View.GONE
+            viewerImage.setImageBitmap(null)
             viewerVideo.visibility = View.VISIBLE
             viewerVideo.setVideoURI(item.uri)
         } else {
@@ -509,6 +610,8 @@ class StatusActivity : Activity() {
             viewerImage.setImageBitmap(StatusIO.cachedThumb(item))
             val px = resources.displayMetrics.widthPixels
             work.execute {
+                // skip pictures that were already swiped past
+                if (viewing?.key != item.key) return@execute
                 val b = StatusIO.preview(this, item, px) ?: return@execute
                 handler.post { if (viewing?.key == item.key) viewerImage.setImageBitmap(b) }
             }
@@ -558,7 +661,7 @@ class StatusActivity : Activity() {
                     return@post
                 }
                 savedSet = s
-                if (viewing?.let { it.name in s } == true) viewerSave.text = "\u2713 Saved"
+                if (viewing?.let { it.name in s } == true) viewerSave.text = "Saved"
                 clearSelection()
                 toast(
                     when {
@@ -658,7 +761,7 @@ class StatusActivity : Activity() {
         t.text = s
         t.textSize = size
         t.setTextColor(color)
-        if (bold) t.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
+        if (!bold) StatusType.body(t) else if (size >= 15f) StatusType.title(t) else StatusType.strong(t)
         return t
     }
 
@@ -680,6 +783,7 @@ class StatusActivity : Activity() {
         val t = text(s, 13f, Color.WHITE, true)
         t.gravity = Gravity.CENTER
         t.maxLines = 1
+        StatusType.button(t)
         t.setPadding(dp(14), dp(10), dp(14), dp(10))
         t.background = if (filled) primary() else round(Pal.CARD, 22, Pal.STROKE)
         t.setOnClickListener { onClick() }

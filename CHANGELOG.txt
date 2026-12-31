@@ -1,3 +1,6 @@
+- NEW: Status Saver shows statuses by date, rings for new and seen ones, and you can swipe between them
+- NEW: Colour icons on the Status Saver titles and labels
+- IMPROVED: Status Saver has new bold fonts and cleaner titles, buttons and labels
 - NEW: Saved tab in Status Saver, a short guide, and a soft moving colour background
 - REMOVED: Status Saver auto save
 - FIXED: One status folder for WhatsApp and one for WhatsApp Business, no more duplicates

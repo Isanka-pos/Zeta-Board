@@ -89,8 +89,9 @@ class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
             render()
         }
         titleView.text = "Status Saver"
+        ZetaIcon.before(titleView, ZetaIcon.Kind.STATUS, 24)
         titleView.textSize = 16f
-        titleView.typeface = Typeface.DEFAULT_BOLD
+        StatusType.title(titleView)
         header.addView(backBtn, LinearLayout.LayoutParams(dp(40), dp(40)))
         val tlp = LinearLayout.LayoutParams(0, W, 1f)
         tlp.leftMargin = dp(6)
@@ -108,7 +109,7 @@ class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
         statusRow.setPadding(dp(14), dp(8), dp(14), dp(8))
         statusRow.visibility = View.GONE
         statusText.textSize = 12.5f
-        statusText.typeface = Typeface.DEFAULT_BOLD
+        StatusType.strong(statusText)
         statusRow.addView(spinner, LinearLayout.LayoutParams(dp(18), dp(18)))
         val slp = LinearLayout.LayoutParams(0, W, 1f)
         slp.leftMargin = dp(10)
@@ -133,7 +134,7 @@ class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
         addView(main, LayoutParams(M, M))
 
         toast.textSize = 12f
-        toast.typeface = Typeface.DEFAULT_BOLD
+        StatusType.strong(toast)
         toast.setPadding(dp(16), dp(8), dp(16), dp(8))
         toast.alpha = 0f
         val toastLp = LayoutParams(W, W, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL)
@@ -287,20 +288,17 @@ class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
 
         if (item.video) {
             val badge = TextView(context)
-            badge.text = "\u25B6"
-            badge.textSize = 11f
-            badge.setTextColor(Color.WHITE)
-            badge.gravity = Gravity.CENTER
-            badge.background = roundBg(Color.argb(150, 0, 0, 0), 10, 0, 0)
+            badge.background = ZetaIcon(ZetaIcon.Kind.PLAY)
             val lp = LayoutParams(dp(22), dp(22), Gravity.BOTTOM or Gravity.START)
             lp.setMargins(dp(6), 0, 0, dp(6))
             fl.addView(badge, lp)
         }
 
         val saved = TextView(context)
-        saved.text = "\u2713 Saved"
+        saved.text = "Saved"
+        ZetaIcon.before(saved, ZetaIcon.Kind.CHECK, 12)
         saved.textSize = 10f
-        saved.typeface = Typeface.DEFAULT_BOLD
+        StatusType.strong(saved)
         saved.setTextColor(Color.WHITE)
         saved.setPadding(dp(6), dp(2), dp(6), dp(2))
         saved.background = roundBg(Color.argb(170, 20, 140, 70), 8, 0, 0)
@@ -398,7 +396,7 @@ class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
         count.text = "$n"
         count.textSize = 12.5f
         count.maxLines = 1
-        count.typeface = Typeface.DEFAULT_BOLD
+        StatusType.title(count)
         count.setTextColor(th.text)
         val cl = LinearLayout.LayoutParams(0, W, 1f)
         cl.leftMargin = dp(4)
@@ -507,7 +505,8 @@ class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
             else -> "Status folders"
         }
         title.textSize = 15f
-        title.typeface = Typeface.DEFAULT_BOLD
+        StatusType.title(title)
+        ZetaIcon.before(title, ZetaIcon.Kind.SHIELD, 24)
         title.setTextColor(th.text)
         title.setPadding(dp(10), dp(6), dp(10), dp(2))
         body.addView(title, LinearLayout.LayoutParams(M, W))
@@ -516,6 +515,7 @@ class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
         info.text = "Pick the WhatsApp status folder once. Android asks you to confirm: tap \u201CUse this folder\u201D, then \u201CAllow\u201D. " +
             "Only statuses you have already viewed in WhatsApp appear here."
         info.textSize = 12f
+        StatusType.body(info)
         info.setTextColor(withAlpha(th.text, 160))
         info.setPadding(dp(10), 0, dp(10), dp(8))
         body.addView(info, LinearLayout.LayoutParams(M, W))
@@ -533,7 +533,7 @@ class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
             val head = TextView(context)
             head.text = "Connected"
             head.textSize = 12f
-            head.typeface = Typeface.DEFAULT_BOLD
+            StatusType.label(head)
             head.setTextColor(withAlpha(th.text, 160))
             head.setPadding(dp(10), dp(12), dp(10), dp(2))
             body.addView(head, LinearLayout.LayoutParams(M, W))
@@ -543,10 +543,11 @@ class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
                 row.gravity = Gravity.CENTER_VERTICAL
                 row.setPadding(dp(10), dp(2), dp(4), dp(2))
                 val t = TextView(context)
-                t.text = if (StatusRepo.kindOf(f.docId) == "w4b") "\u2713 WhatsApp Business" else "\u2713 WhatsApp"
+                t.text = if (StatusRepo.kindOf(f.docId) == "w4b") "WhatsApp Business" else "WhatsApp"
                 t.textSize = 11.5f
                 t.maxLines = 2
-                t.typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
+                StatusType.title(t)
+                ZetaIcon.before(t, ZetaIcon.Kind.CHECK, 16)
                 t.setTextColor(Color.WHITE)
                 t.letterSpacing = 0.03f
                 t.setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.argb(90, 0, 0, 0))
@@ -560,7 +561,7 @@ class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
                 val rm = TextView(context)
                 rm.text = "Remove"
                 rm.textSize = 12f
-                rm.typeface = Typeface.DEFAULT_BOLD
+                StatusType.button(rm)
                 rm.setTextColor(th.accent)
                 rm.setPadding(dp(10), dp(8), dp(10), dp(8))
                 rm.setOnClickListener {
@@ -587,6 +588,7 @@ class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
         e.text = text
         e.gravity = Gravity.CENTER
         e.textSize = 13f
+        StatusType.body(e)
         e.setTextColor(withAlpha(th.text, 150))
         e.setPadding(dp(24), dp(24), dp(24), dp(24))
         return e
@@ -623,7 +625,7 @@ class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
         val t = TextView(context)
         t.text = text
         t.textSize = 12.5f
-        t.typeface = Typeface.DEFAULT_BOLD
+        StatusType.button(t)
         t.gravity = Gravity.CENTER
         t.setPadding(dp(12), dp(6), dp(12), dp(6))
         if (active) {
@@ -641,7 +643,7 @@ class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
         val t = TextView(context)
         t.text = text
         t.textSize = 13.5f
-        t.typeface = Typeface.DEFAULT_BOLD
+        StatusType.button(t)
         t.gravity = Gravity.CENTER
         t.compoundDrawablePadding = dp(8)
         t.setPadding(dp(padH), dp(10), dp(padH), dp(10))
