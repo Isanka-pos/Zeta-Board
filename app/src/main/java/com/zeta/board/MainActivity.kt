@@ -95,6 +95,7 @@ class MainActivity : Activity() {
         QuickRepo.init(this)
         val root = FrameLayout(this)
         root.setBackgroundColor(Pal.BG)
+        root.addView(AuroraView(this), FrameLayout.LayoutParams(MATCH, MATCH))
         val home = buildHome()
         root.addView(home, FrameLayout.LayoutParams(MATCH, MATCH))
         sideMenu = SideMenu(this, menuEntries()) { id -> onMenuPick(id) }
@@ -603,6 +604,11 @@ class MainActivity : Activity() {
 
     private fun statusSaverCard(): View {
         val c = card("Status Saver", "View, save and re-post WhatsApp statuses")
+        c.gravity = Gravity.CENTER_HORIZONTAL
+        for (i in 0 until c.childCount) (c.getChildAt(i) as TextView).apply {
+            gravity = Gravity.CENTER
+            layoutParams = LinearLayout.LayoutParams(MATCH, WRAP)
+        }
         statusStat = tv("", 13f, Pal.MUTED)
         c.addView(statusStat, LinearLayout.LayoutParams(WRAP, WRAP).also { it.topMargin = dp(12) })
 
@@ -611,14 +617,39 @@ class MainActivity : Activity() {
             lp.topMargin = dp(top)
             c.addView(v, lp)
         }
-        add(pill("Open Status Saver") { startActivity(Intent(this, StatusActivity::class.java)) }, 14)
+        add(pill("Open Status Saver") { startActivity(Intent(this, StatusActivity::class.java)) }, 20)
         val wa = pill("Allow WhatsApp") { openStatusSetup("wa") }
         wa.background = roundBg(Color.parseColor("#128C4A"), 30)
-        add(wa, 10)
+        add(wa, 16)
         val w4b = pill("Allow WhatsApp Business") { openStatusSetup("w4b") }
         w4b.background = roundBg(Pal.BG, 30, Pal.STROKE, 1)
-        add(w4b, 10)
-        add(tv("Only statuses you have already viewed in WhatsApp can be saved.", 12f, Pal.MUTED), 4)
+        add(w4b, 16)
+        for (i in c.childCount - 3 until c.childCount) c.getChildAt(i).setPadding(dp(18), dp(14), dp(18), dp(14))
+        add(tv("Only statuses you have already viewed in WhatsApp can be saved.", 12f, Pal.MUTED).also { it.gravity = Gravity.CENTER }, 14)
+        return c
+    }
+
+    /** Short readme shown under the Status Saver card. */
+    private fun statusGuideCard(): View {
+        val c = card("How to use", "Three easy steps")
+        for (i in 0 until c.childCount) (c.getChildAt(i) as TextView).gravity = Gravity.CENTER
+        listOf(
+            "1. Allow access" to "Tap Allow, then \u201CUse this folder\u201D",
+            "2. View in WhatsApp" to "Watch the statuses you want to keep",
+            "3. Save or share" to "Open Status Saver and tap Save. Find them again in the Saved tab"
+        ).forEach { (title, body) ->
+            val box = LinearLayout(this)
+            box.orientation = LinearLayout.VERTICAL
+            box.setPadding(dp(14), dp(12), dp(14), dp(12))
+            box.background = roundBg(Pal.BG, 18, Pal.STROKE, 1)
+            box.addView(tv(title, 14f, Pal.CYAN, true).also { it.gravity = Gravity.CENTER })
+            box.addView(tv(body, 12f, Color.WHITE, true).also { it.gravity = Gravity.CENTER })
+            c.addView(box, LinearLayout.LayoutParams(MATCH, WRAP).also { it.topMargin = dp(12) })
+        }
+        c.addView(
+            tv("Please ask the owner before you re-post their status.", 12f, Pal.MUTED, true).also { it.gravity = Gravity.CENTER },
+            LinearLayout.LayoutParams(MATCH, WRAP).also { it.topMargin = dp(14) }
+        )
         return c
     }
 
@@ -1018,6 +1049,7 @@ class MainActivity : Activity() {
         put(voiceCard(), "voice")
         put(styleNameCard(), "typing")
         put(statusSaverCard(), "status")
+        put(statusGuideCard(), "status")
         put(updatesCard(), "updates")
         put(aboutCard(), "about")
         val foot = tv("Zeta Board v" + Updater.currentName(this) + "  \u2022  Made by Isanka Dev", 12f, Pal.MUTED)
@@ -1026,7 +1058,6 @@ class MainActivity : Activity() {
         col.addView(foot, LinearLayout.LayoutParams(MATCH, WRAP))
         sections.add(Pair(foot, setOf("*")))
         val sv = ScrollView(this)
-        sv.setBackgroundColor(Pal.BG)
         sv.isVerticalScrollBarEnabled = false
         sv.addView(col)
         scrollRoot = sv

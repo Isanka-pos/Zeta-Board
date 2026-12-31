@@ -227,6 +227,36 @@ object StatusRepo {
         }
     }
 
+    // ---------- what Zeta Board has saved ----------
+
+    /** Photos and videos in the "Zeta Board" gallery albums, newest first. Run this off the main thread. */
+    fun gallery(c: Context): List<StatusItem> {
+        val out = ArrayList<StatusItem>()
+        for (video in listOf(false, true)) {
+            try {
+                val base = if (video) MediaStore.Video.Media.EXTERNAL_CONTENT_URI else MediaStore.Images.Media.EXTERNAL_CONTENT_URI
+                val column = if (Build.VERSION.SDK_INT >= 29) MediaStore.MediaColumns.RELATIVE_PATH else MediaStore.MediaColumns.DATA
+                c.contentResolver.query(
+                    base,
+                    arrayOf(
+                        MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.MIME_TYPE,
+                        MediaStore.MediaColumns.DATE_MODIFIED, MediaStore.MediaColumns.SIZE
+                    ),
+                    "$column LIKE ?", arrayOf("%Zeta Board/%"), null
+                )?.use {
+                    while (it.moveToNext()) {
+                        val uri = Uri.withAppendedPath(base, it.getLong(0).toString())
+                        val mime = it.getString(2) ?: if (video) "video/mp4" else "image/jpeg"
+                        out.add(StatusItem(uri, it.getString(1) ?: continue, mime, it.getLong(3) * 1000L, it.getLong(4)))
+                    }
+                }
+            } catch (e: Exception) {
+                // no access to the gallery on this phone: the Saved tab stays empty
+            }
+        }
+        return out.sortedByDescending { it.modified }
+    }
+
     // ---------- "already saved" marks ----------
 
     fun savedNames(c: Context): Set<String> = Prefs.getS(c, KEY_SAVED, "").split("\n").filter { it.isNotEmpty() }.toSet()

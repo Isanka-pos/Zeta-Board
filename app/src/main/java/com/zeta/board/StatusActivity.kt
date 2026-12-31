@@ -62,6 +62,7 @@ class StatusActivity : Activity() {
     private var savedSet: Set<String> = emptySet()
     private val selected = LinkedHashSet<String>()
     private var filter = 0
+    private var gallery: List<StatusItem> = emptyList()
     private var showSetup = false
     private var busy = false
     private var loadGen = 0
@@ -70,6 +71,7 @@ class StatusActivity : Activity() {
 
     private lateinit var subtitle: TextView
     private lateinit var chipRow: LinearLayout
+    private lateinit var selectAll: TextView
     private val chips = ArrayList<TextView>()
     private lateinit var grid: GridView
     private lateinit var emptyScroll: ScrollView
@@ -144,6 +146,7 @@ class StatusActivity : Activity() {
     private fun build(): View {
         val root = FrameLayout(this)
         root.setBackgroundColor(Pal.BG)
+        root.addView(AuroraView(this), FrameLayout.LayoutParams(MATCH, MATCH))
         val page = LinearLayout(this)
         page.orientation = LinearLayout.VERTICAL
         root.addView(page, FrameLayout.LayoutParams(MATCH, MATCH))
@@ -172,24 +175,27 @@ class StatusActivity : Activity() {
         chipRow = LinearLayout(this)
         chipRow.gravity = Gravity.CENTER_VERTICAL
         chipRow.setPadding(dp(12), 0, dp(12), dp(10))
-        listOf("All", "Photos", "Videos").forEachIndexed { i, name ->
+        listOf("All", "Photos", "Videos", "Saved").forEachIndexed { i, name ->
             val chip = button(name, false) {
                 filter = i
+                selected.clear()
                 render()
                 rise(grid, 0)
             }
             chips.add(chip)
-            chipRow.addView(chip, LinearLayout.LayoutParams(WRAP, WRAP).also { it.rightMargin = dp(8) })
+            chip.setPadding(dp(4), dp(11), dp(4), dp(11))
+            chipRow.addView(chip, LinearLayout.LayoutParams(0, WRAP, 1f).also { it.setMargins(dp(4), 0, dp(4), 0) })
         }
-        chipRow.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
         val all = text("Select all", 13f, Pal.CYAN, true)
-        all.setPadding(dp(8), dp(8), dp(4), dp(8))
+        all.gravity = Gravity.END
+        all.setPadding(dp(8), 0, dp(18), dp(10))
         all.setOnClickListener {
             shown.forEach { selected.add(it.key) }
             selectionChanged()
         }
-        chipRow.addView(all)
         page.addView(chipRow)
+        selectAll = all
+        page.addView(all, LinearLayout.LayoutParams(MATCH, WRAP))
 
         val content = FrameLayout(this)
         grid = GridView(this)
@@ -248,12 +254,14 @@ class StatusActivity : Activity() {
         work.execute {
             val l = StatusRepo.list(this)
             val s = StatusRepo.savedNames(this)
+            val mine = StatusRepo.gallery(this)
             handler.post {
                 if (g != loadGen || isFinishing || isDestroyed) return@post
                 val first = listing == null
                 listing = l
                 savedSet = s
-                selected.retainAll(l.items.map { it.key }.toSet())
+                gallery = mine
+                selected.retainAll((l.items + mine).map { it.key }.toSet())
                 render()
                 if (first) rise(grid, 0)
             }
@@ -262,16 +270,18 @@ class StatusActivity : Activity() {
 
     private fun render() {
         val l = listing ?: return
-        val setup = showSetup || l.folders == 0 || (l.broken == l.folders && l.items.isEmpty())
+        val setup = showSetup || (filter != 3 && (l.folders == 0 || (l.broken == l.folders && l.items.isEmpty())))
         shown = when (filter) {
             1 -> l.items.filter { !it.video }
             2 -> l.items.filter { it.video }
+            3 -> gallery
             else -> l.items
         }
-        subtitle.text = if (l.folders == 0) "Set up once to begin" else "${l.items.size} statuses \u2022 tap to view, hold to select"
+        subtitle.text = if (filter == 3) "${gallery.size} saved by Zeta Board" else if (l.folders == 0) "Set up once to begin" else "${l.items.size} statuses \u2022 tap to view, hold to select"
         chipRow.visibility = if (setup) View.GONE else View.VISIBLE
         paintChips()
         val empty = setup || shown.isEmpty()
+        selectAll.visibility = if (empty) View.GONE else View.VISIBLE
         grid.visibility = if (empty) View.GONE else View.VISIBLE
         emptyScroll.visibility = if (empty) View.VISIBLE else View.GONE
         if (empty) buildEmpty(l, setup)
@@ -291,13 +301,16 @@ class StatusActivity : Activity() {
         }
 
         val title = when {
+            !setup && filter == 3 -> "Nothing saved yet"
             !setup -> "No statuses yet"
             l.folders == 0 -> "Allow WhatsApp statuses"
             l.broken > 0 -> "Folder access was lost"
             else -> "Status folders"
         }
         add(text(title, 18f, Color.WHITE, true).also { it.gravity = Gravity.CENTER }, 16)
-        val info = if (!setup) {
+        val info = if (!setup && filter == 3) {
+            "Statuses you save will show up here."
+        } else if (!setup) {
             "Open WhatsApp \u2192 Status and view a few, then come back."
         } else {
             "Tap a button, then \u201CUse this folder\u201D and \u201CAllow\u201D. Only statuses you have viewed appear here."
@@ -309,11 +322,13 @@ class StatusActivity : Activity() {
         listOf("wa" to "WhatsApp", "w4b" to "WhatsApp Business").forEachIndexed { i, (kind, name) ->
             val f = connected[kind]
             val row = LinearLayout(this)
-            row.gravity = Gravity.CENTER_VERTICAL
-            row.setPadding(dp(16), dp(14), dp(12), dp(14))
+            row.orientation = LinearLayout.VERTICAL
+            row.gravity = Gravity.CENTER_HORIZONTAL
+            row.setPadding(dp(16), dp(16), dp(16), dp(16))
             row.background = round(Pal.CARD, 20, if (f != null) Pal.CYAN else Pal.STROKE)
             val texts = LinearLayout(this)
             texts.orientation = LinearLayout.VERTICAL
+            texts.gravity = Gravity.CENTER_HORIZONTAL
             texts.addView(text(name, 15f, Color.WHITE, true))
             val state = text(if (f != null) "\u2713 Connected" else "Not connected", 12f, Pal.MUTED, false)
             if (f != null) {
@@ -328,13 +343,13 @@ class StatusActivity : Activity() {
                 }
             }
             texts.addView(state, LinearLayout.LayoutParams(WRAP, WRAP).also { it.topMargin = dp(6) })
-            row.addView(texts, LinearLayout.LayoutParams(0, WRAP, 1f))
+            row.addView(texts, LinearLayout.LayoutParams(MATCH, WRAP))
             row.addView(button(if (f != null) "Remove" else "Allow", f == null) {
                 if (f == null) setup(kind) else {
                     StatusRepo.remove(this, f)
                     load()
                 }
-            })
+            }, LinearLayout.LayoutParams(MATCH, WRAP).also { it.topMargin = dp(14) })
             add(row, if (i == 0) 22 else 12)
             rise(row, 60L * i)
         }
@@ -425,7 +440,7 @@ class StatusActivity : Activity() {
         barCount.text = "${selected.size}"
     }
 
-    private fun selectedItems(): List<StatusItem> = listing?.items?.filter { it.key in selected } ?: emptyList()
+    private fun selectedItems(): List<StatusItem> = shown.filter { it.key in selected }
 
     // ---------- viewer ----------
 
@@ -483,7 +498,7 @@ class StatusActivity : Activity() {
         viewer.scaleX = 0.94f
         viewer.scaleY = 0.94f
         viewer.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200).start()
-        viewerSave.text = if (item.name in savedSet) "\u2713 Saved" else "Save"
+        viewerSave.text = if (filter == 3 || item.name in savedSet) "\u2713 Saved" else "Save"
         if (item.video) {
             viewerImage.visibility = View.GONE
             viewerVideo.visibility = View.VISIBLE

@@ -1,3 +1,4 @@
+- NEW: Saved tab in Status Saver, a short guide, and a soft moving colour background
 - REMOVED: Status Saver auto save
 - FIXED: One status folder for WhatsApp and one for WhatsApp Business, no more duplicates
 - NEW: Status Saver has a fresh look with smooth animations
