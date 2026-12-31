@@ -614,7 +614,7 @@ class MainActivity : Activity() {
         styleStatusHeader(c)
         ZetaIcon.above(c.getChildAt(0) as TextView, ZetaIcon.Kind.STATUS, 52)
         statusStat = tv("", 13f, Pal.MUTED)
-        c.addView(statusStat, LinearLayout.LayoutParams(WRAP, WRAP).also { it.topMargin = dp(12) })
+        c.addView(statusStat, LinearLayout.LayoutParams(WRAP, WRAP).also { it.topMargin = dp(24) })
 
         fun add(v: View, top: Int) {
             val lp = LinearLayout.LayoutParams(MATCH, WRAP)

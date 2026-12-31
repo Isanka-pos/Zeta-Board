@@ -273,8 +273,11 @@ class StatusActivity : Activity() {
         val content = FrameLayout(this)
         grid = ListView(this)
         grid.divider = null
-        grid.setPadding(dp(10), 0, dp(10), dp(16))
-        grid.clipToPadding = false
+        grid.setPadding(dp(10), 0, dp(10), 0)
+        // photos and videos melt away at the top and bottom edges while scrolling
+        grid.isVerticalFadingEdgeEnabled = true
+        grid.setFadingEdgeLength(dp(64))
+        grid.addFooterView(View(this).apply { minimumHeight = dp(16) }, null, false)
         grid.selector = ColorDrawable(Color.TRANSPARENT)
         grid.isVerticalScrollBarEnabled = false
         grid.adapter = adapter
