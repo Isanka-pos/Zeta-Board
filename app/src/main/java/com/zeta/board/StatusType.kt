@@ -12,7 +12,6 @@ object StatusType {
     private val STRONG: Typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
     private val BODY: Typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
     private val LABEL: Typeface = Typeface.create("sans-serif-condensed", Typeface.BOLD)
-    private val ACCENT: Typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD_ITALIC)
 
     /** Screen and card titles. */
     fun title(t: TextView) {
@@ -43,12 +42,6 @@ object StatusType {
     fun button(t: TextView) {
         t.typeface = HEAVY
         t.letterSpacing = 0.04f
-    }
-
-    /** One short elegant line, such as a footnote. */
-    fun accent(t: TextView) {
-        t.typeface = ACCENT
-        t.letterSpacing = 0.01f
     }
 
     /** Colour gradient across the written part of a one-line title. */

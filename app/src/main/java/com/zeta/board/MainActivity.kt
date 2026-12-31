@@ -601,6 +601,8 @@ class MainActivity : Activity() {
     }
 
     private lateinit var statusStat: TextView
+    private var statusBadge: TextView? = null
+    private var badgeGen = 0
 
     private fun statusSaverCard(): View {
         val c = card("Status Saver", "View, save and re-post WhatsApp statuses")
@@ -619,16 +621,37 @@ class MainActivity : Activity() {
             lp.topMargin = dp(top)
             c.addView(v, lp)
         }
-        add(pill("Open Status Saver") { startActivity(Intent(this, StatusActivity::class.java)) }, 20)
+        val open = pill("Open Status Saver") { startActivity(Intent(this, StatusActivity::class.java)) }
+        open.textSize = 15f
+        // the button sits a little inside its box so the count can rest on its top corner
+        val openBox = FrameLayout(this)
+        openBox.addView(open, FrameLayout.LayoutParams(MATCH, WRAP).also { it.topMargin = dp(9) })
+        val badge = tv("", 12f, Color.WHITE)
+        badge.gravity = Gravity.CENTER
+        badge.includeFontPadding = false
+        badge.minWidth = dp(28)
+        badge.setPadding(dp(8), 0, dp(8), 0)
+        badge.background = GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, intArrayOf(Color.rgb(74, 222, 128), Color.rgb(21, 128, 61))).also {
+            it.cornerRadius = dp(14).toFloat()
+            it.setStroke(dp(2), Color.WHITE)
+        }
+        StatusType.title(badge)
+        badge.visibility = View.GONE
+        openBox.addView(badge, FrameLayout.LayoutParams(WRAP, dp(28), Gravity.TOP or Gravity.END).also { it.marginEnd = dp(6) })
+        statusBadge = badge
+        add(openBox, 11)
         val wa = pill("Allow WhatsApp") { openStatusSetup("wa") }
+        wa.textSize = 15f
         wa.background = roundBg(Color.parseColor("#128C4A"), 30)
         add(wa, 16)
         val w4b = pill("Allow WhatsApp Business") { openStatusSetup("w4b") }
         w4b.background = roundBg(Pal.BG, 30, Pal.STROKE, 1)
         add(w4b, 16)
-        for (i in c.childCount - 3 until c.childCount) StatusType.button(c.getChildAt(i) as TextView)
-        for (i in c.childCount - 3 until c.childCount) c.getChildAt(i).setPadding(dp(18), dp(14), dp(18), dp(14))
-        add(tv("Only statuses you have already viewed in WhatsApp can be saved.", 12f, Pal.MUTED).also { it.gravity = Gravity.CENTER; StatusType.accent(it) }, 14)
+        for (b in listOf(open, wa, w4b)) {
+            StatusType.button(b)
+            b.setPadding(dp(18), dp(14), dp(18), dp(14))
+        }
+        add(tv("Only statuses you have already viewed in WhatsApp can be saved.", 12f, Pal.MUTED).also { it.gravity = Gravity.CENTER; StatusType.label(it) }, 14)
         return c
     }
 
@@ -664,7 +687,7 @@ class MainActivity : Activity() {
             c.addView(box, LinearLayout.LayoutParams(MATCH, WRAP).also { it.topMargin = dp(12) })
         }
         c.addView(
-            tv("Please ask the owner before you re-post their status.", 12f, Pal.MUTED).also { it.gravity = Gravity.CENTER; StatusType.accent(it) },
+            tv("Please ask the owner before you re-post their status.", 12f, Pal.MUTED).also { it.gravity = Gravity.CENTER; StatusType.label(it) },
             LinearLayout.LayoutParams(MATCH, WRAP).also { it.topMargin = dp(14) }
         )
         return c
@@ -674,7 +697,43 @@ class MainActivity : Activity() {
         startActivity(Intent(this, StatusSetupActivity::class.java).putExtra("kind", kind))
     }
 
+    /** Counts the statuses not opened yet, off the main thread because it reads the folders. */
+    private fun refreshStatusBadge() {
+        val badge = statusBadge ?: return
+        val gen = ++badgeGen
+        Thread {
+            val count = try {
+                val seen = Prefs.getS(this, "status_seen", "").split("\n").toHashSet()
+                StatusRepo.list(this).items.count { it.name !in seen }
+            } catch (e: Exception) {
+                0
+            }
+            runOnUiThread {
+                if (gen != badgeGen || isFinishing || isDestroyed) return@runOnUiThread
+                showStatusBadge(badge, count)
+            }
+        }.start()
+    }
+
+    private fun showStatusBadge(badge: TextView, count: Int) {
+        badge.animate().cancel()
+        if (count <= 0) {
+            badge.visibility = View.GONE
+            return
+        }
+        val label = if (count > 99) "99+" else count.toString()
+        val changed = badge.visibility != View.VISIBLE || badge.text.toString() != label
+        badge.text = label
+        badge.contentDescription = "$count new statuses"
+        badge.visibility = View.VISIBLE
+        badge.scaleX = if (changed) 0.3f else 1f
+        badge.scaleY = badge.scaleX
+        if (changed) badge.animate().scaleX(1f).scaleY(1f).setDuration(320)
+            .setInterpolator(android.view.animation.OvershootInterpolator(2.5f)).start()
+    }
+
     private fun refreshStatusStat() {
+        refreshStatusBadge()
         val n = StatusRepo.folders(this).size
         val names = StatusRepo.folders(this).joinToString(" + ") { if (StatusRepo.kindOf(it.docId) == "w4b") "Business" else "WhatsApp" }
         statusStat.text = if (n == 0) "Not set up yet. Tap Allow WhatsApp, then \u201CUse this folder\u201D." else "Connected: $names"

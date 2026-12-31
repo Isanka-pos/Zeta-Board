@@ -3,7 +3,7 @@ package com.zeta.board
 import android.graphics.*
 import android.graphics.drawable.Drawable
 
-/** The frame around a status: colourful while it is new, grey once it has been opened. */
+/** The frame around a status: green while it is new, grey once it has been opened. */
 class StoryRing(private val seen: Boolean, private val width: Float, private val radius: Float) : Drawable() {
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
@@ -14,7 +14,7 @@ class StoryRing(private val seen: Boolean, private val width: Float, private val
         if (seen) paint.color = 0x66FFFFFF
         else paint.shader = LinearGradient(
             bounds.left.toFloat(), bounds.bottom.toFloat(), bounds.right.toFloat(), bounds.top.toFloat(),
-            intArrayOf(0xFF22C55E.toInt(), 0xFF06B6D4.toInt(), 0xFFA855F7.toInt()), null, Shader.TileMode.CLAMP
+            intArrayOf(0xFF15803D.toInt(), 0xFF22C55E.toInt(), 0xFF4ADE80.toInt()), null, Shader.TileMode.CLAMP
         )
     }
 

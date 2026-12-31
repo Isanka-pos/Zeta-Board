@@ -1,3 +1,5 @@
+- NEW: Status Saver shows how many new statuses you have not opened yet
+- IMPROVED: Status Saver: bigger Open and Allow WhatsApp button text, clearer notes, green ring for new statuses
 - NEW: Status Saver shows statuses by date, rings for new and seen ones, and you can swipe between them
 - NEW: Colour icons on the Status Saver titles and labels
 - IMPROVED: Status Saver has new bold fonts and cleaner titles, buttons and labels
