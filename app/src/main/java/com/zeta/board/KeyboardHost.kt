@@ -57,7 +57,7 @@ class KeyboardHost(ctx: Context, private val out: Output) : LinearLayout(ctx), K
         /** Opens the Quick Text Manager screen. */
         fun openQuickManager() {}
 
-        /** Opens the screen where the user picks a WhatsApp status folder (kind: "wa", "w4b" or "any"). */
+        /** Opens the screen where the user picks a WhatsApp status folder (kind: "wa" or "w4b"). */
         fun openStatusSetup(kind: String) {}
 
         /** Allows saving into the gallery on Android 9 and older. */

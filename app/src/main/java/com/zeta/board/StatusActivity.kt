@@ -1,11 +1,14 @@
 package com.zeta.board
 
 import android.Manifest
+import android.animation.ValueAnimator
 import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.content.res.ColorStateList
 import android.graphics.Color
+import android.graphics.LinearGradient
+import android.graphics.Matrix
+import android.graphics.Shader
 import android.graphics.Typeface
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.GradientDrawable
@@ -14,6 +17,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.view.Gravity
+import android.view.MotionEvent
+import android.view.animation.DecelerateInterpolator
 import android.view.View
 import android.view.ViewGroup
 import android.widget.BaseAdapter
@@ -22,7 +27,6 @@ import android.widget.GridView
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
-import android.widget.Switch
 import android.widget.TextView
 import android.widget.Toast
 import android.widget.VideoView
@@ -65,7 +69,6 @@ class StatusActivity : Activity() {
     private var pendingSave: List<StatusItem>? = null
 
     private lateinit var subtitle: TextView
-    private lateinit var autoCard: View
     private lateinit var chipRow: LinearLayout
     private val chips = ArrayList<TextView>()
     private lateinit var grid: GridView
@@ -109,12 +112,6 @@ class StatusActivity : Activity() {
         super.onResume()
         if (!::grid.isInitialized) return
         load()
-        StatusAuto.kick(this) { n ->
-            if (n > 0 && !isFinishing && !isDestroyed) {
-                toast("Auto saved $n to your gallery")
-                load()
-            }
-        }
         if (viewing?.video == true) viewerVideo.start()
     }
 
@@ -158,7 +155,10 @@ class StatusActivity : Activity() {
         val titles = LinearLayout(this)
         titles.orientation = LinearLayout.VERTICAL
         titles.setPadding(dp(12), 0, dp(8), 0)
-        titles.addView(text("Status Saver", 21f, Color.WHITE, true))
+        val heading = text("Status Saver", 23f, Color.WHITE, true)
+        heading.typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
+        titles.addView(heading)
+        shine(heading)
         subtitle = text("Loading\u2026", 12f, Pal.MUTED, false)
         titles.addView(subtitle)
         header.addView(titles, LinearLayout.LayoutParams(0, WRAP, 1f))
@@ -169,9 +169,6 @@ class StatusActivity : Activity() {
         }, LinearLayout.LayoutParams(dp(42), dp(42)))
         page.addView(header)
 
-        autoCard = autoSaveCard()
-        page.addView(autoCard, LinearLayout.LayoutParams(MATCH, WRAP).also { it.setMargins(dp(12), 0, dp(12), dp(10)) })
-
         chipRow = LinearLayout(this)
         chipRow.gravity = Gravity.CENTER_VERTICAL
         chipRow.setPadding(dp(12), 0, dp(12), dp(10))
@@ -179,6 +176,7 @@ class StatusActivity : Activity() {
             val chip = button(name, false) {
                 filter = i
                 render()
+                rise(grid, 0)
             }
             chips.add(chip)
             chipRow.addView(chip, LinearLayout.LayoutParams(WRAP, WRAP).also { it.rightMargin = dp(8) })
@@ -243,30 +241,6 @@ class StatusActivity : Activity() {
         return root
     }
 
-    private fun autoSaveCard(): View {
-        val row = LinearLayout(this)
-        row.gravity = Gravity.CENTER_VERTICAL
-        row.setPadding(dp(16), dp(12), dp(12), dp(12))
-        row.background = round(Pal.CARD, 18, Pal.STROKE)
-        val texts = LinearLayout(this)
-        texts.orientation = LinearLayout.VERTICAL
-        texts.addView(text("Auto save", 15f, Color.WHITE, true))
-        texts.addView(text("Save new statuses to your gallery", 12f, Pal.MUTED, false))
-        row.addView(texts, LinearLayout.LayoutParams(0, WRAP, 1f))
-        val sw = Switch(this)
-        sw.isChecked = StatusAuto.isOn(this)
-        val states = arrayOf(intArrayOf(android.R.attr.state_checked), intArrayOf())
-        sw.trackTintList = ColorStateList(states, intArrayOf(Pal.PURPLE, Color.argb(60, 255, 255, 255)))
-        sw.thumbTintList = ColorStateList.valueOf(Color.WHITE)
-        sw.setOnCheckedChangeListener { _, on ->
-            Prefs.setB(this, StatusAuto.KEY, on)
-            StatusAuto.schedule(this)
-            if (on) StatusAuto.kick(this) { if (!isFinishing && !isDestroyed) load() }
-        }
-        row.addView(sw)
-        return row
-    }
-
     // ---------- content ----------
 
     private fun load() {
@@ -276,10 +250,12 @@ class StatusActivity : Activity() {
             val s = StatusRepo.savedNames(this)
             handler.post {
                 if (g != loadGen || isFinishing || isDestroyed) return@post
+                val first = listing == null
                 listing = l
                 savedSet = s
                 selected.retainAll(l.items.map { it.key }.toSet())
                 render()
+                if (first) rise(grid, 0)
             }
         }
     }
@@ -293,7 +269,6 @@ class StatusActivity : Activity() {
             else -> l.items
         }
         subtitle.text = if (l.folders == 0) "Set up once to begin" else "${l.items.size} statuses \u2022 tap to view, hold to select"
-        autoCard.visibility = if (setup && l.folders == 0) View.GONE else View.VISIBLE
         chipRow.visibility = if (setup) View.GONE else View.VISIBLE
         paintChips()
         val empty = setup || shown.isEmpty()
@@ -330,24 +305,38 @@ class StatusActivity : Activity() {
         add(text(info, 13f, Pal.MUTED, false).also { it.gravity = Gravity.CENTER }, 8)
         if (!setup) return
 
-        add(button("WhatsApp", true) { setup("wa") }, 22)
-        add(button("WhatsApp Business", false) { setup("w4b") }, 10)
-        add(button("Choose another folder", false) { setup("any") }, 10)
-        for (f in StatusRepo.folders(this)) {
+        val connected = StatusRepo.folders(this).associateBy { StatusRepo.kindOf(it.docId) }
+        listOf("wa" to "WhatsApp", "w4b" to "WhatsApp Business").forEachIndexed { i, (kind, name) ->
+            val f = connected[kind]
             val row = LinearLayout(this)
             row.gravity = Gravity.CENTER_VERTICAL
-            row.setPadding(dp(14), dp(4), dp(4), dp(4))
-            row.background = round(Pal.CARD, 14, Pal.STROKE)
-            row.addView(text(f.docId.substringAfter(':'), 12f, Color.WHITE, false), LinearLayout.LayoutParams(0, WRAP, 1f))
-            val remove = text("Remove", 13f, Pal.CYAN, true)
-            remove.setPadding(dp(12), dp(10), dp(12), dp(10))
-            remove.setOnClickListener {
-                StatusRepo.remove(this, f)
-                StatusAuto.schedule(this)
-                load()
+            row.setPadding(dp(16), dp(14), dp(12), dp(14))
+            row.background = round(Pal.CARD, 20, if (f != null) Pal.CYAN else Pal.STROKE)
+            val texts = LinearLayout(this)
+            texts.orientation = LinearLayout.VERTICAL
+            texts.addView(text(name, 15f, Color.WHITE, true))
+            val state = text(if (f != null) "\u2713 Connected" else "Not connected", 12f, Pal.MUTED, false)
+            if (f != null) {
+                state.typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
+                state.setTextColor(Color.WHITE)
+                state.letterSpacing = 0.03f
+                state.setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.argb(90, 0, 0, 0))
+                state.setPadding(dp(12), dp(6), dp(12), dp(6))
+                state.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.rgb(16, 163, 90), Color.rgb(13, 180, 170))).also {
+                    it.cornerRadius = dp(20).toFloat()
+                    it.setStroke(dp(1), Color.argb(150, 140, 255, 200))
+                }
             }
-            row.addView(remove)
-            add(row, 12)
+            texts.addView(state, LinearLayout.LayoutParams(WRAP, WRAP).also { it.topMargin = dp(6) })
+            row.addView(texts, LinearLayout.LayoutParams(0, WRAP, 1f))
+            row.addView(button(if (f != null) "Remove" else "Allow", f == null) {
+                if (f == null) setup(kind) else {
+                    StatusRepo.remove(this, f)
+                    load()
+                }
+            })
+            add(row, if (i == 0) 22 else 12)
+            rise(row, 60L * i)
         }
     }
 
@@ -430,7 +419,9 @@ class StatusActivity : Activity() {
     }
 
     private fun updateBar() {
+        val appear = bar.visibility != View.VISIBLE && selected.isNotEmpty()
         bar.visibility = if (selected.isEmpty()) View.GONE else View.VISIBLE
+        if (appear) rise(bar, 0)
         barCount.text = "${selected.size}"
     }
 
@@ -488,6 +479,10 @@ class StatusActivity : Activity() {
     private fun openViewer(item: StatusItem) {
         viewing = item
         viewer.visibility = View.VISIBLE
+        viewer.alpha = 0f
+        viewer.scaleX = 0.94f
+        viewer.scaleY = 0.94f
+        viewer.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(200).start()
         viewerSave.text = if (item.name in savedSet) "\u2713 Saved" else "Save"
         if (item.video) {
             viewerImage.visibility = View.GONE
@@ -507,6 +502,7 @@ class StatusActivity : Activity() {
 
     private fun closeViewer() {
         viewing = null
+        viewer.animate().cancel()
         viewerVideo.stopPlayback()
         viewerVideo.visibility = View.GONE
         viewerImage.setImageBitmap(null)
@@ -599,6 +595,45 @@ class StatusActivity : Activity() {
         }
     }
 
+    // ---------- motion ----------
+
+    private fun rise(v: View, delay: Long) {
+        v.alpha = 0f
+        v.translationY = dp(18).toFloat()
+        v.animate().alpha(1f).translationY(0f).setStartDelay(delay).setDuration(260).setInterpolator(DecelerateInterpolator()).start()
+    }
+
+    /** A small squeeze while the finger is down. Returns false so the click still happens. */
+    private fun press(v: View) {
+        v.setOnTouchListener { view, e ->
+            when (e.actionMasked) {
+                MotionEvent.ACTION_DOWN -> view.animate().scaleX(0.94f).scaleY(0.94f).setDuration(80).start()
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.animate().scaleX(1f).scaleY(1f).setDuration(140).start()
+            }
+            false
+        }
+    }
+
+    /** One light sweep across the title when the screen opens. */
+    private fun shine(t: TextView) {
+        t.post {
+            val w = t.width.toFloat()
+            if (w <= 0f) return@post
+            val g = LinearGradient(0f, 0f, w, 0f, intArrayOf(Color.WHITE, Pal.CYAN, Pal.PURPLE, Color.WHITE), null, Shader.TileMode.CLAMP)
+            val m = Matrix()
+            t.paint.shader = g
+            ValueAnimator.ofFloat(-w, w).apply {
+                duration = 1400
+                addUpdateListener {
+                    m.setTranslate(it.animatedValue as Float, 0f)
+                    g.setLocalMatrix(m)
+                    t.invalidate()
+                }
+                start()
+            }
+        }
+    }
+
     // ---------- small helpers ----------
 
     private fun toast(s: String) = Toast.makeText(this, s, Toast.LENGTH_SHORT).show()
@@ -608,7 +643,7 @@ class StatusActivity : Activity() {
         t.text = s
         t.textSize = size
         t.setTextColor(color)
-        if (bold) t.typeface = Typeface.DEFAULT_BOLD
+        if (bold) t.typeface = Typeface.create("sans-serif-medium", Typeface.BOLD)
         return t
     }
 
@@ -633,6 +668,7 @@ class StatusActivity : Activity() {
         t.setPadding(dp(14), dp(10), dp(14), dp(10))
         t.background = if (filled) primary() else round(Pal.CARD, 22, Pal.STROKE)
         t.setOnClickListener { onClick() }
+        press(t)
         return t
     }
 
@@ -651,6 +687,7 @@ class StatusActivity : Activity() {
         v.background = round(Pal.CARD, 22, Pal.STROKE)
         v.contentDescription = label
         v.setOnClickListener { onClick() }
+        press(v)
         return v
     }
 }

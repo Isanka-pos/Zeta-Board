@@ -1,3 +1,6 @@
+- REMOVED: Status Saver auto save
+- FIXED: One status folder for WhatsApp and one for WhatsApp Business, no more duplicates
+- NEW: Status Saver has a fresh look with smooth animations
 - IMPROVED: Movies buttons now have a dark glossy tile look (deep black, bright rim, soft shine) with a light that sweeps over them now and then and a glow when pressed. Back, Heart, tabs, Trailer / My List / Share, Explore, Retry and the trailer player buttons
 - FIXED: Movie page: the poster card no longer sits on top of the picture and hides a part of it. The picture and the poster are both shown whole, one under the other
 - FIXED: Movie page: the top picture now has the same shape as the photo (16:9) so the whole photo is shown, not a zoomed square piece. A movie with no wide photo shows its whole poster in the middle instead

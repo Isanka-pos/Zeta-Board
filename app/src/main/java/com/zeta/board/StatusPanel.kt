@@ -28,7 +28,7 @@ import java.util.concurrent.Executors
 class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
 
     interface Callback {
-        /** kind: "wa", "w4b" or "any" */
+        /** kind: "wa" or "w4b" */
         fun onStatusSetup(kind: String)
         fun onStatusSend(f: File, mime: String)
         fun onStatusShare(files: List<File>, mimes: List<String>)
@@ -150,12 +150,6 @@ class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
         showSetup = false
         setBusy(null)
         load()
-        StatusAuto.kick(context) { n ->
-            if (n > 0 && isShown) {
-                flash("Auto saved $n to your gallery")
-                load()
-            }
-        }
     }
 
     /** The keyboard came back (for example after picking a folder): read the folders again. */
@@ -528,8 +522,7 @@ class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
 
         val a = pill("WhatsApp", R.drawable.ic_whatsapp, true) { cb.onStatusSetup("wa") }
         val b = pill("WhatsApp Business", R.drawable.ic_whatsapp, false) { cb.onStatusSetup("w4b") }
-        val c = pill("Choose another folder", R.drawable.ic_image, false) { cb.onStatusSetup("any") }
-        for (v in listOf(a, b, c)) {
+        for (v in listOf(a, b)) {
             val lp = LinearLayout.LayoutParams(M, W)
             lp.setMargins(dp(10), dp(3), dp(10), dp(3))
             body.addView(v, lp)
@@ -538,7 +531,7 @@ class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
         val fs = StatusRepo.folders(context)
         if (fs.isNotEmpty()) {
             val head = TextView(context)
-            head.text = "Added folders"
+            head.text = "Connected"
             head.textSize = 12f
             head.typeface = Typeface.DEFAULT_BOLD
             head.setTextColor(withAlpha(th.text, 160))
@@ -550,11 +543,20 @@ class StatusPanel(ctx: Context, private val cb: Callback) : FrameLayout(ctx) {
                 row.gravity = Gravity.CENTER_VERTICAL
                 row.setPadding(dp(10), dp(2), dp(4), dp(2))
                 val t = TextView(context)
-                t.text = f.docId.substringAfter(':')
+                t.text = if (StatusRepo.kindOf(f.docId) == "w4b") "\u2713 WhatsApp Business" else "\u2713 WhatsApp"
                 t.textSize = 11.5f
                 t.maxLines = 2
-                t.setTextColor(th.text)
-                row.addView(t, LinearLayout.LayoutParams(0, W, 1f))
+                t.typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
+                t.setTextColor(Color.WHITE)
+                t.letterSpacing = 0.03f
+                t.setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.argb(90, 0, 0, 0))
+                t.setPadding(dp(12), dp(6), dp(12), dp(6))
+                t.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.rgb(16, 163, 90), Color.rgb(13, 180, 170))).also {
+                    it.cornerRadius = dp(20).toFloat()
+                    it.setStroke(dp(1), Color.argb(150, 140, 255, 200))
+                }
+                row.addView(t, LinearLayout.LayoutParams(W, W))
+                row.addView(View(context), LinearLayout.LayoutParams(0, 1, 1f))
                 val rm = TextView(context)
                 rm.text = "Remove"
                 rm.textSize = 12f

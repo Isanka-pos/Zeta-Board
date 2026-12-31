@@ -580,7 +580,6 @@ class ZetaIME : InputMethodService() {
         bgHandler.post {
             captureClip(false)
             UpdateWatcher.checkSoon(this)
-            StatusAuto.kickThrottled(this)
             val now = System.currentTimeMillis()
             if (now - lastCfgRefresh > 5 * 60 * 1000L) {
                 lastCfgRefresh = now

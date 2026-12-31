@@ -28,7 +28,7 @@ import java.io.FileOutputStream
 class StatusItem(val uri: Uri, val name: String, val mime: String, val modified: Long, val size: Long) {
     val video: Boolean get() = mime.startsWith("video/")
     val key: String get() = uri.toString()
-    val business: Boolean get() = uri.toString().contains("w4b")
+    val business: Boolean get() = StatusRepo.kindOf(Uri.decode(uri.toString())) == "w4b"
 }
 
 /** Small flag shared between the keyboard and the setup screen: open the Status Saver again when the keyboard comes back. */
@@ -58,7 +58,17 @@ object StatusRepo {
         val dir: Boolean get() = mime == DocumentsContract.Document.MIME_TYPE_DIR
     }
 
-    // ---------- the folders the user added ----------
+    /** Which app a folder path belongs to: "wa", "w4b" or null for anything else. */
+    fun kindOf(path: String): String? {
+        val p = path.lowercase()
+        return when {
+            p.contains("com.whatsapp.w4b") || p.contains("whatsapp business") -> "w4b"
+            p.contains("whatsapp") -> "wa"
+            else -> null
+        }
+    }
+
+    // ---------- the folders the user added (one for each app) ----------
 
     fun folders(c: Context): List<Folder> {
         val out = ArrayList<Folder>()
@@ -66,7 +76,9 @@ object StatusRepo {
             val p = line.split("\t")
             if (p.size == 2 && p[0].isNotBlank() && p[1].isNotBlank()) out.add(Folder(Uri.parse(p[0]), p[1]))
         }
-        return out
+        // older versions could hold the same app twice: keep only the newest one of each
+        return out.filter { kindOf(it.docId) != null }.associateBy { kindOf(it.docId) }.values
+            .sortedBy { if (kindOf(it.docId) == "wa") 0 else 1 }
     }
 
     private fun store(c: Context, list: List<Folder>) {
@@ -85,6 +97,13 @@ object StatusRepo {
         }
     }
 
+    private fun release(c: Context, tree: Uri) {
+        try {
+            c.contentResolver.releasePersistableUriPermission(tree, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (e: Exception) {
+        }
+    }
+
     /** Where the folder picker should start, so the user only has to press "Use this folder". */
     fun initialUri(kind: String): Uri {
         val business = kind == "w4b"
@@ -98,17 +117,21 @@ object StatusRepo {
      * The user picked [tree]. If it is (or contains) a ".Statuses" folder, that one is used, otherwise the picked
      * folder itself is listed. Returns how many photos/videos are in there right now.
      */
-    fun add(c: Context, tree: Uri): Int {
+    fun add(c: Context, tree: Uri, kind: String): Int {
         val rootId = try {
             DocumentsContract.getTreeDocumentId(tree)
         } catch (e: Exception) {
             return -1
         }
         val target = if (rootId.endsWith(".Statuses", ignoreCase = true)) rootId else (findStatuses(c, tree, rootId) ?: rootId)
-        val f = Folder(tree, target)
-        val list = folders(c).filter { !(it.tree == tree && it.docId == target) }.toMutableList()
-        list.add(f)
+        if (!target.endsWith(".Statuses", ignoreCase = true) || kindOf(target) != kind) {
+            if (folders(c).none { it.tree == tree }) release(c, tree)
+            return -2
+        }
+        val old = folders(c)
+        val list = old.filter { kindOf(it.docId) != kind } + Folder(tree, target)
         store(c, list)
+        for (o in old) if (list.none { it.tree == o.tree }) release(c, o.tree)
         val ch = children(c, tree, target) ?: return -1
         return ch.count { mediaMime(it) != null }
     }
@@ -381,7 +404,7 @@ object StatusIO {
 }
 
 /**
- * Invisible screen that a keyboard cannot show itself: lets the user pick a status folder (kind "wa", "w4b" or "any")
+ * Invisible screen that a keyboard cannot show itself: lets the user pick a status folder (kind "wa" or "w4b")
  * or allow storage access on old Android versions (kind "perm").
  */
 class StatusSetupActivity : Activity() {
@@ -426,24 +449,16 @@ class StatusSetupActivity : Activity() {
         }
         val app = applicationContext
         Thread {
-            val n = StatusRepo.add(app, uri)
+            val n = StatusRepo.add(app, uri, intent.getStringExtra("kind") ?: "wa")
             runOnUiThread {
                 val msg = when {
+                    n == -2 -> "Wrong folder. Open the .Statuses folder of the app you tapped."
                     n < 0 -> "Couldn't open that folder. Try again."
                     n == 0 -> "Folder added. No statuses yet: view some in WhatsApp first."
                     else -> "Folder added: $n statuses found"
                 }
                 Toast.makeText(this, msg, Toast.LENGTH_LONG).show()
-                StatusAuto.schedule(app)
-                if (n >= 0 && Build.VERSION.SDK_INT < 29 && StatusAuto.isOn(app) &&
-                    checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED
-                ) {
-                    // old Android needs storage access before anything can be saved by itself
-                    requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 51)
-                } else {
-                    StatusAuto.kick(app)
-                    finish()
-                }
+                finish()
             }
         }.start()
     }
@@ -451,7 +466,6 @@ class StatusSetupActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onRequestPermissionsResult(requestCode: Int, permissions: Array<out String>, grantResults: IntArray) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
-        StatusAuto.kick(applicationContext)
         finish()
     }
 }

@@ -604,8 +604,7 @@ class MainActivity : Activity() {
     private fun statusSaverCard(): View {
         val c = card("Status Saver", "View, save and re-post WhatsApp statuses")
         statusStat = tv("", 13f, Pal.MUTED)
-        statusStat.setPadding(0, dp(12), 0, 0)
-        c.addView(statusStat)
+        c.addView(statusStat, LinearLayout.LayoutParams(WRAP, WRAP).also { it.topMargin = dp(12) })
 
         fun add(v: View, top: Int) {
             val lp = LinearLayout.LayoutParams(MATCH, WRAP)
@@ -619,11 +618,7 @@ class MainActivity : Activity() {
         val w4b = pill("Allow WhatsApp Business") { openStatusSetup("w4b") }
         w4b.background = roundBg(Pal.BG, 30, Pal.STROKE, 1)
         add(w4b, 10)
-        add(switchRow("Auto save", "New statuses are saved to your gallery (Zeta Board album) by themselves", StatusAuto.KEY, true) {
-            StatusAuto.schedule(this)
-            if (it) StatusAuto.kick(this)
-        }, 10)
-        add(tv("Only statuses you have already viewed in WhatsApp can be saved. In the background Android may delay saving by 15 minutes or more.", 12f, Pal.MUTED), 4)
+        add(tv("Only statuses you have already viewed in WhatsApp can be saved.", 12f, Pal.MUTED), 4)
         return c
     }
 
@@ -633,9 +628,23 @@ class MainActivity : Activity() {
 
     private fun refreshStatusStat() {
         val n = StatusRepo.folders(this).size
-        statusStat.text = if (n == 0) "Not set up yet. Tap Allow WhatsApp, then \u201CUse this folder\u201D." else "\u2713 Folder access allowed ($n)"
-        statusStat.setTextColor(if (n == 0) Pal.MUTED else Pal.GREEN)
-        if (n > 0) StatusAuto.kick(this)
+        val names = StatusRepo.folders(this).joinToString(" + ") { if (StatusRepo.kindOf(it.docId) == "w4b") "Business" else "WhatsApp" }
+        statusStat.text = if (n == 0) "Not set up yet. Tap Allow WhatsApp, then \u201CUse this folder\u201D." else "\u2713 Connected: $names"
+        if (n == 0) {
+            statusStat.setTextColor(Pal.MUTED)
+            statusStat.background = null
+            statusStat.setPadding(0, 0, 0, 0)
+        } else {
+            statusStat.typeface = Typeface.create("sans-serif-black", Typeface.NORMAL)
+            statusStat.setTextColor(Color.WHITE)
+            statusStat.letterSpacing = 0.03f
+            statusStat.setShadowLayer(dp(2).toFloat(), 0f, dp(1).toFloat(), Color.argb(90, 0, 0, 0))
+            statusStat.setPadding(dp(14), dp(6), dp(14), dp(6))
+            statusStat.background = GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, intArrayOf(Color.rgb(16, 163, 90), Color.rgb(13, 180, 170))).also {
+                it.cornerRadius = dp(20).toFloat()
+                it.setStroke(dp(1), Color.argb(150, 140, 255, 200))
+            }
+        }
     }
 
     private fun refreshClipStat() {
@@ -687,7 +696,7 @@ class MainActivity : Activity() {
         MenuEntry("translate", "Zeta Translate", "Choose the language", R.drawable.ic_translate),
         MenuEntry("voice", "Voice Typing", "Language and microphone", R.drawable.ic_mic),
         MenuEntry("sticker", "Sticker Maker", "Photo to WhatsApp sticker", R.drawable.ic_sticker),
-        MenuEntry("status", "Status Saver", "Auto save WhatsApp statuses", R.drawable.ic_status),
+        MenuEntry("status", "Status Saver", "Save WhatsApp statuses", R.drawable.ic_status),
         MenuEntry("updates", "Updates", "Version and what's new", R.drawable.ic_download),
         MenuEntry("about", "About", "Owner and contact", R.drawable.ic_info)
     )
