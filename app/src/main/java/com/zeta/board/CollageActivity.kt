@@ -37,6 +37,7 @@ class CollageActivity : Activity() {
     private var tab = 0
     private var asked = false
     private var savedPage: View? = null
+    private var spinner: View? = null
 
     private lateinit var root: FrameLayout
     private lateinit var board: Board
@@ -490,7 +491,9 @@ class CollageActivity : Activity() {
         busy = true
         selected = -1
         refresh()
-        toast("Saving...")
+        spinner = ProgressBar(this).apply {
+            indeterminateTintList = android.content.res.ColorStateList.valueOf(mint)
+        }.also { root.addView(it, FrameLayout.LayoutParams(dp(56), dp(56), Gravity.CENTER)) }
         val s = state
         worker.execute {
             val side = 1920
@@ -526,6 +529,8 @@ class CollageActivity : Activity() {
             runOnUiThread {
                 if (isDestroyed) return@runOnUiThread
                 busy = false
+                spinner?.let { root.removeView(it) }
+                spinner = null
                 refresh()
                 val result = uri
                 if (ok && result != null) showSaved(result, s) else toast("Save failed. Check free storage")
@@ -533,20 +538,29 @@ class CollageActivity : Activity() {
         }
     }
 
+    private fun card() = GradientDrawable().apply {
+        setColor(Color.argb(28, 255, 255, 255))
+        cornerRadius = dp(22).toFloat()
+        setStroke(dp(1), Color.argb(40, 255, 255, 255))
+    }
+
     private fun showSaved(uri: Uri, s: Collage) {
-        val page = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(panel)
+        val page = FrameLayout(this).apply {
+            setBackgroundColor(screen)
             isClickable = true
         }
-        val top = LinearLayout(this).apply { gravity = Gravity.CENTER_VERTICAL }
-        top.addView(Icon(this, "back") { closeSaved() }, LinearLayout.LayoutParams(dp(56), dp(56)))
-        val title = LinearLayout(this).apply { gravity = Gravity.CENTER }
-        title.addView(Icon(this, "check", mint, 30) {}, LinearLayout.LayoutParams(dp(36), dp(36)))
-        title.addView(label("Saved", 19f), LinearLayout.LayoutParams(-2, -2).apply { leftMargin = dp(12) })
-        top.addView(title, LinearLayout.LayoutParams(0, -2, 1f))
-        top.addView(Icon(this, "home") { finish() }, LinearLayout.LayoutParams(dp(56), dp(56)))
-        page.addView(top)
+        page.addView(AuroraView(this), FrameLayout.LayoutParams(-1, -1))
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(dp(16), 0, dp(16), dp(24))
+        }
+
+        val top = LinearLayout(this)
+        top.addView(Icon(this, "back") { closeSaved() }, LinearLayout.LayoutParams(dp(48), dp(56)))
+        top.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f))
+        top.addView(Icon(this, "home") { finish() }, LinearLayout.LayoutParams(dp(48), dp(56)))
+        column.addView(top, LinearLayout.LayoutParams(-1, -2))
 
         val preview = object : View(this) {
             override fun onDraw(c: Canvas) {
@@ -557,16 +571,33 @@ class CollageActivity : Activity() {
                 }
             }
         }
-        preview.setOnClickListener {
+        preview.elevation = dp(10).toFloat()
+        val view = View.OnClickListener {
             open(Intent(Intent.ACTION_VIEW).setDataAndType(uri, "image/jpeg").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION))
         }
-        page.addView(preview, LinearLayout.LayoutParams(dp(130), dp(130)).apply { setMargins(dp(30), dp(8), 0, dp(20)) })
+        preview.setOnClickListener(view)
+        val big = (resources.displayMetrics.widthPixels * 0.72f).toInt()
+        column.addView(preview, LinearLayout.LayoutParams(big, big))
 
-        val row = LinearLayout(this).apply { setPadding(dp(8), 0, dp(8), 0) }
+        // the tick drops in under the photo once the photo has appeared
+        val mark = SavedMark(this)
+        column.addView(mark, LinearLayout.LayoutParams(dp(150), dp(120)))
+        val words = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        words.addView(label("Saved", 24f))
+        words.addView(label("Pictures/Zeta Board", 13f, grey))
+        column.addView(words)
+
+        val sharing = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            background = card()
+            setPadding(dp(8), dp(14), dp(8), dp(14))
+        }
+        sharing.addView(label("Share to", 14f).apply { gravity = Gravity.START; setPadding(dp(10), 0, 0, dp(12)) })
+        val row = LinearLayout(this)
         fun target(name: String, icon: View, pack: String?) {
             val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL }
             box.addView(icon, LinearLayout.LayoutParams(dp(48), dp(48)))
-            box.addView(label(name, 11f, grey), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            box.addView(label(name, 11f), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
             val tap = View.OnClickListener { share(uri, pack) }
             box.setOnClickListener(tap)
             icon.setOnClickListener(tap)
@@ -584,9 +615,40 @@ class CollageActivity : Activity() {
                 clipToOutline = true
             }, pack)
         }
-        page.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
+        sharing.addView(HorizontalScrollView(this).apply { isHorizontalScrollBarEnabled = false; addView(row) })
+        column.addView(sharing, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
+
+        val actions = LinearLayout(this)
+        fun action(name: String, tap: View.OnClickListener) {
+            val button = label(name, 13f).apply {
+                background = card()
+                setPadding(dp(4), dp(15), dp(4), dp(15))
+                setOnClickListener(tap)
+            }
+            actions.addView(button, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+        }
+        action("Edit again", View.OnClickListener { closeSaved() })
+        action("New collage", View.OnClickListener {
+            state = Collage()
+            bitmaps.clear()
+            closeSaved()
+            refresh()
+            show(0)
+        })
+        action("View photo", view)
+        column.addView(actions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+
+        page.addView(ScrollView(this).apply { addView(column) })
         savedPage = page
         root.addView(page)
+
+        preview.alpha = 0f
+        preview.scaleX = 0.8f
+        preview.scaleY = 0.8f
+        preview.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(350).start()
+        words.alpha = 0f
+        words.animate().alpha(1f).setStartDelay(800).setDuration(300).start()
+        mark.play(350)
     }
 
     private fun share(uri: Uri, pack: String?) {
@@ -698,6 +760,79 @@ class CollageActivity : Activity() {
                     stroke(2.4f, 17f, 11f, 17f, 18f)
                 }
             }
+        }
+    }
+
+    /** A mint badge that drops in, bounces, draws its tick and sends out a burst. */
+    private inner class SavedMark(c: Context) : View(c) {
+        private var t = 0f
+        private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        private val tick = Path()
+        private val part = Path()
+        private val animator = android.animation.ValueAnimator.ofFloat(0f, 1f).apply {
+            duration = 1200
+            interpolator = android.view.animation.LinearInterpolator()
+            addUpdateListener { t = it.animatedValue as Float; invalidate() }
+        }
+
+        fun play(delay: Long) {
+            animator.startDelay = delay
+            animator.start()
+        }
+
+        override fun onDetachedFromWindow() {
+            animator.cancel()
+            super.onDetachedFromWindow()
+        }
+
+        override fun onDraw(c: Canvas) {
+            if (t <= 0f) return
+            val cx = width / 2f
+            val cy = height / 2f
+            val r = dp(34).toFloat()
+
+            // drop with a small bounce
+            val d = (t / 0.4f).coerceAtMost(1f) - 1f
+            val eased = 1f + 2.7f * d * d * d + 1.7f * d * d
+            val y = cy - dp(60) * (1f - eased)
+
+            val burst = ((t - 0.5f) / 0.5f).coerceIn(0f, 1f)
+            if (burst > 0f && burst < 1f) {
+                val fade = (255 * (1f - burst)).toInt()
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = dp(3).toFloat()
+                paint.color = mint
+                paint.alpha = fade
+                c.drawCircle(cx, cy, r + dp(24) * burst, paint)
+                paint.style = Paint.Style.FILL
+                for (i in 0 until 10) {
+                    val a = i * PI / 5
+                    val far = r + dp(8) + dp(30) * burst
+                    paint.color = if (i % 2 == 0) mint else Color.WHITE
+                    paint.alpha = fade
+                    c.drawCircle(cx + far * cos(a).toFloat(), cy + far * sin(a).toFloat(), dp(3) * (1f - burst / 2), paint)
+                }
+            }
+
+            paint.style = Paint.Style.FILL
+            paint.color = mint
+            c.drawCircle(cx, y, r, paint)
+
+            val draw = ((t - 0.35f) / 0.35f).coerceIn(0f, 1f)
+            if (draw <= 0f) return
+            tick.reset()
+            tick.moveTo(cx - r * 0.45f, y + r * 0.02f)
+            tick.lineTo(cx - r * 0.12f, y + r * 0.34f)
+            tick.lineTo(cx + r * 0.48f, y - r * 0.3f)
+            val measure = PathMeasure(tick, false)
+            part.reset()
+            measure.getSegment(0f, measure.length * draw, part, true)
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = dp(7).toFloat()
+            paint.strokeCap = Paint.Cap.ROUND
+            paint.strokeJoin = Paint.Join.ROUND
+            paint.color = Color.WHITE
+            c.drawPath(part, paint)
         }
     }
 
