@@ -809,6 +809,7 @@ class MainActivity : Activity() {
         MenuEntry("voice", "Voice Typing", "Language and microphone", R.drawable.ic_mic),
         MenuEntry("sticker", "Sticker Maker", "Photo to WhatsApp sticker", R.drawable.ic_sticker),
         MenuEntry("status", "Status Saver", "Save WhatsApp statuses", R.drawable.ic_status),
+        MenuEntry("ocr", "Photo Share", "Take or choose, copy and share", R.drawable.ic_ocr),
         MenuEntry("updates", "Updates", "Version and what's new", R.drawable.ic_download),
         MenuEntry("about", "About", "Owner and contact", R.drawable.ic_info)
     )
@@ -817,6 +818,7 @@ class MainActivity : Activity() {
         // open the page first, then slide the menu away, so the tap feels instant
         when (id) {
             "movies" -> startActivity(Intent(this, MoviesActivity::class.java))
+            "ocr" -> startActivity(Intent(this, PhotoShareActivity::class.java))
             "sticker" -> startActivity(Intent(this, StickerMakerActivity::class.java))
             "stylename" -> startActivity(Intent(this, StyleNameActivity::class.java))
             "themestore" -> startActivity(Intent(this, ThemeStoreActivity::class.java))

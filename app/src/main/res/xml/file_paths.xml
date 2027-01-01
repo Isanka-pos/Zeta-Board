@@ -3,4 +3,5 @@
     <cache-path name="updates" path="updates/" />
     <files-path name="stickers" path="stickers/" />
     <cache-path name="statusshare" path="statusshare/" />
+    <cache-path name="photos" path="photos/" />
 </paths>

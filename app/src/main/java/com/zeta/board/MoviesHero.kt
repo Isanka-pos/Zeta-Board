@@ -261,6 +261,10 @@ class MoviesHero(ctx: Context, private val onOpen: () -> Unit) : FrameLayout(ctx
         col.orientation = LinearLayout.VERTICAL
         col.gravity = Gravity.CENTER_VERTICAL
         col.setPadding(px(18f), px(16f), px(6f), px(16f))
+        // the Explore button grows a little as it breathes, so its edges must not be trimmed
+        col.clipChildren = false
+        col.clipToPadding = false
+        row.clipChildren = false
 
         val brand = LinearLayout(ctx)
         brand.orientation = LinearLayout.HORIZONTAL
