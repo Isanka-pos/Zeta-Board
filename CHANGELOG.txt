@@ -1,3 +1,4 @@
+- IMPROVED: Photo Collage Studio has a new simple design: pick up to 20 photos from the gallery inside the app, choose a Layout, set the Border, tap the tick to save and share
 - NEW: Status Saver shows how many new statuses you have not opened yet
 - IMPROVED: Status Saver: bigger Open and Allow WhatsApp button text, clearer notes, green ring for new statuses
 - NEW: Status Saver shows statuses by date, rings for new and seen ones, and you can swipe between them

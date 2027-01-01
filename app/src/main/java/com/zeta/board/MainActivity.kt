@@ -809,7 +809,7 @@ class MainActivity : Activity() {
         MenuEntry("voice", "Voice Typing", "Language and microphone", R.drawable.ic_mic),
         MenuEntry("sticker", "Sticker Maker", "Photo to WhatsApp sticker", R.drawable.ic_sticker),
         MenuEntry("status", "Status Saver", "Save WhatsApp statuses", R.drawable.ic_status),
-        MenuEntry("collage", "Photo Collage Studio", "Layouts, effects, save and share", R.drawable.ic_collage),
+        MenuEntry("collage", "Photo Collage Studio", "Layouts, borders, save and share", R.drawable.ic_collage),
         MenuEntry("updates", "Updates", "Version and what's new", R.drawable.ic_download),
         MenuEntry("about", "About", "Owner and contact", R.drawable.ic_info)
     )
